@@ -9,6 +9,7 @@ import {
   operation,
   transfer,
   permits,
+  shortRef,
   endpoints,
   movements,
 } from "../src/domain/owner";
@@ -269,4 +270,9 @@ test("tenant partial coverage, closing variance and item movement encodings", ()
   assert.ok(
     operation(issue, "writeoff", randomUUID(), {}, "Verified breakage"),
   );
+});
+
+test("location labels expand when short references collide", () => {
+  const ids = ["a".repeat(18) + "123456", "b".repeat(18) + "123456"];
+  assert.notEqual(shortRef(ids[0]!, ids), shortRef(ids[1]!, ids));
 });

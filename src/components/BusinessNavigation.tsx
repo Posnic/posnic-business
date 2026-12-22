@@ -1,3 +1,4 @@
+import { shortRef } from "../domain/owner";
 import { OwnerPanel } from "./OwnerPanel";
 import { ownerPilot } from "../services/owner";
 import { insightText } from "../i18n/insights";
@@ -262,7 +263,12 @@ function Scope() {
       secondary
       label={
         selected && ownerPilot
-          ? selected.name + " · " + selected.id
+          ? selected.name +
+            " · " +
+            shortRef(
+              selected.id,
+              model.context.branches.map((b) => b.id),
+            )
           : (selected?.name ?? t("allBranches"))
       }
       onPress={() => navigation.navigate("Branches", { destination: "scope" })}
@@ -761,7 +767,16 @@ function Branches({
       {model.context.branches.map((branch) => (
         <Button
           key={branch.id}
-          label={ownerPilot ? branch.name + " · " + branch.id : branch.name}
+          label={
+            ownerPilot
+              ? branch.name +
+                " · " +
+                shortRef(
+                  branch.id,
+                  model.context.branches.map((b) => b.id),
+                )
+              : branch.name
+          }
           secondary={model.branch !== branch.id}
           onPress={() => choose(branch.id)}
         />

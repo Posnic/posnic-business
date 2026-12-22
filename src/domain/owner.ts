@@ -377,3 +377,15 @@ export function permits(
     (r) => r.actions?.includes("transfers") && r.actions.includes(step),
   );
 }
+
+/** Short display suffix only. Always submit the original opaque ID. */
+export function shortRef(value: string, peers: string[]) {
+  if (!/^[a-f0-9]{24}$/.test(value)) return value;
+  let length = 6;
+  while (
+    length < value.length &&
+    peers.some((p) => p !== value && p.endsWith(value.slice(-length)))
+  )
+    length += 2;
+  return "…" + value.slice(-length);
+}

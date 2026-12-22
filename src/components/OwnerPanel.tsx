@@ -12,6 +12,7 @@ import {
   totals,
   operation,
   permits,
+  shortRef,
 } from "../domain/owner";
 import { ownerClient } from "../services/owner";
 import { businessFetch } from "../platform/network";
@@ -122,6 +123,7 @@ function Report({
   select,
   refresh,
 }: Props & { refresh: () => void }) {
+  const ids = context.branches.map((b) => b.id);
   const [controller] = useState(() => new AbortController());
   const [api] = useState(() =>
     ownerClient(credential, context, {
@@ -198,7 +200,7 @@ function Report({
             <Button
               secondary
               key={b.id}
-              label={b.name + " · " + b.id}
+              label={b.name + " · " + shortRef(b.id, ids)}
               description={
                 r
                   ? [
@@ -248,7 +250,7 @@ function Report({
     return branch || context.branches.length === 1 ? null : (
       <Label>{t(data ? "noAccess" : "summaryLoading")}</Label>
     );
-  const companies = [...new Set(data.rows.map((r) => r.companyId))];
+  const companies = [...new Set(data.rows.map((r) => r.companyId))].sort();
   const rows = data.rows.filter(
     (r) =>
       (!branch || r.branchId === branch) &&
@@ -273,20 +275,22 @@ function Report({
       </Text>
       {!branch && companies.length > 1 && (
         <Card>
-          <Label>Management view · separate company books</Label>
-          <Button
-            secondary={!!company}
-            label="All companies"
-            onPress={() => filter(undefined)}
-          />
-          {companies.map((c) => (
+          <Label>Management view · separate books</Label>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             <Button
-              key={c}
-              secondary={company !== c}
-              label={"Company " + c}
-              onPress={() => filter(c)}
+              secondary={!!company}
+              label="All companies"
+              onPress={() => filter(undefined)}
             />
-          ))}
+            {companies.map((c) => (
+              <Button
+                key={c}
+                secondary={company !== c}
+                label={"Company " + shortRef(c, companies)}
+                onPress={() => filter(c)}
+              />
+            ))}
+          </View>
         </Card>
       )}
       {rows.length > 1 && (
@@ -308,11 +312,7 @@ function Report({
           ))}
           <Button
             secondary
-            label={
-              sort
-                ? "Original order"
-                : "Sort by sales within each period and currency"
-            }
+            label={sort ? "Original order" : "Sort by sales"}
             onPress={() => order(!sort)}
           />
         </Card>
@@ -320,9 +320,7 @@ function Report({
       {rows.map((r) => (
         <Card key={r.branchId}>
           <Label>
-            {r.name} · {r.currency}
-            {"\n"}
-            {r.branchId}
+            {r.name} · {shortRef(r.branchId, ids)} · {r.currency}
           </Label>
           <Label>
             {t("salesAfterReturns")} ·{" "}
@@ -391,7 +389,7 @@ function Report({
           {!branch && context.branches.length > 1 && (
             <Button
               secondary
-              label={"Open " + r.name + " · " + r.branchId}
+              label={"Open " + r.name + " · " + shortRef(r.branchId, ids)}
               onPress={() => select(r.branchId)}
             />
           )}
@@ -472,9 +470,15 @@ function Inventory({
     permits(data, id, d.branchId, "request"),
   );
   const create = eligible.length > 0;
+  const [audit, showAudit] = useState(false);
   const [recent, setRecent] = useState<Transfer[]>();
   const name = (key: string) =>
-    data.rows.find((r) => r.branchId === key)?.name + " · " + key;
+    data.rows.find((r) => r.branchId === key)?.name +
+    " · " +
+    shortRef(
+      key,
+      data.rows.map((r) => r.branchId),
+    );
   async function run(task: () => Promise<void>, op?: string) {
     if (lock.current || signal.aborted) return;
     lock.current = true;
@@ -523,6 +527,7 @@ function Inventory({
   }
   function read(key = ref) {
     justify("");
+    showAudit(false);
     display(undefined);
     count({});
     void run(async () => {
@@ -667,8 +672,13 @@ function Inventory({
                 {!history.movements.length && <Label>No movements</Label>}
                 {history.movements.map((m) => (
                   <Label key={m.id}>
-                    {m.at} · {m.reference ?? m.id} · {m.before} → {m.after} (
-                    {m.delta})
+                    {stamp(m.at, source.zone)} ·{" "}
+                    {m.reference ??
+                      shortRef(
+                        m.id,
+                        history.movements.map((v) => v.id),
+                      )}{" "}
+                    · {m.before} → {m.after} ({m.delta})
                   </Label>
                 ))}
                 {history.nextCursor && (
@@ -818,7 +828,7 @@ function Inventory({
           {detail && (
             <>
               <Label>
-                {detail.id} · {detail.status} · v{detail.version}
+                {detail.status} · v{detail.version}
               </Label>
               <Label>
                 {name(detail.from)} → {name(detail.to)}
@@ -915,27 +925,44 @@ function Inventory({
                     }}
                   />
                 ))}
-              {detail.timeline.map((e) => (
-                <Label key={e.operationId}>
-                  {stamp(e.at, source.zone)} · {e.action} · {e.actor}{" "}
-                  {e.reason ?? ""}
-                  {e.changes
-                    .map(
-                      (c) =>
-                        "\n" +
-                        c.sku +
-                        " · " +
-                        (c.writtenOff != null
-                          ? "written off " + c.writtenOff
-                          : c.before +
-                            " → " +
-                            c.after +
-                            " · damaged " +
-                            c.damaged),
-                    )
-                    .join("")}
-                </Label>
-              ))}
+              {detail.timeline.length > 0 && (
+                <Button
+                  secondary
+                  expanded={audit}
+                  label={
+                    audit
+                      ? "Hide activity"
+                      : "Show activity · " + detail.timeline.length
+                  }
+                  onPress={() => showAudit(!audit)}
+                />
+              )}
+              {audit &&
+                detail.timeline.map((e) => (
+                  <Label key={e.operationId}>
+                    {stamp(e.at, source.zone)} · {e.action} ·{" "}
+                    {shortRef(
+                      e.actor,
+                      detail.timeline.map((v) => v.actor),
+                    )}{" "}
+                    {e.reason ?? ""}
+                    {e.changes
+                      .map(
+                        (c) =>
+                          "\n" +
+                          c.sku +
+                          " · " +
+                          (c.writtenOff != null
+                            ? "written off " + c.writtenOff
+                            : c.before +
+                              " → " +
+                              c.after +
+                              " · damaged " +
+                              c.damaged),
+                      )
+                      .join("")}
+                  </Label>
+                ))}
             </>
           )}
         </Card>
