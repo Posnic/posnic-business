@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
   BackHandler,
+  Keyboard,
   PanResponder,
   Platform,
   Pressable,
@@ -236,6 +237,7 @@ function BusinessApp() {
       cancelled = true;
     };
   }, []);
+  const serverCardTop = useRef(0);
   const connectionRequest = useRef<AbortController | null>(null);
   const cancelConnection = () => {
     connectionRequest.current?.abort();
@@ -247,6 +249,7 @@ function BusinessApp() {
   useEffect(() => () => connectionRequest.current?.abort(), []);
   const checkConnection = async (address: string) => {
     if (connectionRequest.current) return;
+    Keyboard.dismiss();
     let origin: string;
     try {
       origin = communityOrigin(address);
@@ -486,6 +489,7 @@ function BusinessApp() {
                 <ScrollView
                   ref={scroll}
                   contentContainerStyle={styles.body}
+                  automaticallyAdjustKeyboardInsets={community}
                   keyboardShouldPersistTaps="handled"
                   keyboardDismissMode={
                     Platform.OS === "ios" ? "interactive" : "on-drag"
@@ -522,47 +526,80 @@ function BusinessApp() {
                       <Text style={styles.sub}>{t("welcomeDetail")}</Text>
                       <LanguageSettings />
                       {community ? (
-                        <Card>
-                          <Text accessibilityRole="header" style={styles.title}>
-                            {t("community")}
-                          </Text>
-                          <Text style={styles.sub}>{t("serverAddress")}</Text>
-                          <TextInput
-                            accessibilityLabel={t("serverAddress")}
-                            value={server}
-                            onChangeText={(value) => {
-                              cancelConnection();
-                              setServer(value);
-                            }}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            keyboardType="url"
-                            placeholder="https://shop.example.com"
-                            placeholderTextColor={colors.muted}
-                            style={[
-                              styles.field,
-                              { writingDirection: "ltr", textAlign: "left" },
-                            ]}
-                          />
-                          <Button
-                            label={t(
-                              checking ? "checkingServer" : "secureSignIn",
+                        <View
+                          onLayout={(e) => {
+                            serverCardTop.current = e.nativeEvent.layout.y;
+                          }}
+                        >
+                          <Card>
+                            <Text
+                              accessibilityRole="header"
+                              style={styles.title}
+                            >
+                              {t("community")}
+                            </Text>
+                            <Text style={styles.sub}>{t("serverAddress")}</Text>
+                            <TextInput
+                              accessibilityLabel={t("serverAddress")}
+                              value={server}
+                              onChangeText={(value) => {
+                                cancelConnection();
+                                setServer(value);
+                              }}
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              keyboardType="url"
+                              returnKeyType="go"
+                              onSubmitEditing={() => {
+                                if (!checking && !compatibleOrigin)
+                                  void checkConnection(server);
+                              }}
+                              placeholder="https://shop.example.com"
+                              placeholderTextColor={colors.muted}
+                              style={[
+                                styles.field,
+                                { writingDirection: "ltr", textAlign: "left" },
+                              ]}
+                            />
+                            {!checking && !!message && (
+                              <Text
+                                key={message}
+                                accessibilityRole="alert"
+                                accessibilityLiveRegion="polite"
+                                onLayout={() => {
+                                  scroll.current?.scrollTo({
+                                    y: Math.max(0, serverCardTop.current - 12),
+                                    animated: false,
+                                  });
+                                }}
+                                style={[
+                                  styles.text,
+                                  { color: dark ? "#ffb4ab" : "#a32922" },
+                                ]}
+                              >
+                                {message}
+                              </Text>
                             )}
-                            disabled={checking || !!compatibleOrigin}
-                            onPress={() => {
-                              void checkConnection(server);
-                            }}
-                          />
-                          <Button
-                            label={t("back")}
-                            secondary
-                            onPress={() => {
-                              cancelConnection();
-                              setCommunity(false);
-                              setMessage("");
-                            }}
-                          />
-                        </Card>
+                            <Button
+                              label={t(
+                                checking ? "checkingServer" : "secureSignIn",
+                              )}
+                              disabled={checking || !!compatibleOrigin}
+                              onPress={() => {
+                                void checkConnection(server);
+                              }}
+                            />
+                            <Button
+                              label={t("back")}
+                              secondary
+                              onPress={() => {
+                                cancelConnection();
+                                setCommunity(false);
+                                setMessage("");
+                              }}
+                            />
+                          </Card>
+                        </View>
                       ) : (
                         <Card>
                           <Button
@@ -976,7 +1013,7 @@ function BusinessApp() {
                       )}
                     </>
                   )}
-                  {!!message && (
+                  {!community && !!message && (
                     <Text accessibilityLiveRegion="polite" style={styles.sub}>
                       {message}
                     </Text>
