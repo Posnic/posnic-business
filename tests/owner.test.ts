@@ -198,3 +198,75 @@ test("no owner route without opt-in and no website bearer", async () => {
   }
   assert.equal(calls, 1);
 });
+
+test("tenant partial coverage, closing variance and item movement encodings", () => {
+  const rows = fixture.rows.map((r) => ({
+    ...r,
+    coverage: "partial",
+    actions: [
+      "summary",
+      "cash",
+      "report",
+      "export",
+      "stock",
+      "cost",
+      "transfers",
+      "hold",
+      "writeoff",
+    ],
+    closes: [
+      {
+        id: "close",
+        name: "Test",
+        at: r.observedAt,
+        expected: 12000,
+        counted: 11700,
+        variance: -300,
+      },
+    ],
+    lowStock: null,
+  }));
+  const parsed = validateSummary({ ...fixture, rows }, context);
+  assert.equal(totals(parsed.rows)[0]?.net, null);
+  assert.equal(totals(parsed.rows)[0]?.provisional, 14000);
+  assert.equal(
+    totals(parsed.rows.filter((r) => r.companyId === "A"))[0]?.provisional,
+    11000,
+  );
+  assert.equal(
+    validateSummary(
+      { ...fixture, rows },
+      { ...context, capabilities: ["overview.read"] },
+    ).rows[0]?.closes,
+    undefined,
+  );
+  assert.equal(
+    movements.parse({
+      movements: [
+        {
+          id: "row",
+          at: rows[0]!.observedAt,
+          before: "3",
+          after: "7",
+          delta: "4",
+        },
+      ],
+    }).movements[0]?.after,
+    7,
+  );
+  const issue = transfer.parse({
+    ...detail,
+    status: "disputed",
+    actions: ["writeoff"],
+    lines: [{ ...detail.lines[0], damaged: 2, received: 4, inTransit: 0 }],
+  });
+  assert.throws(() => operation(issue, "writeoff", randomUUID(), {}));
+  assert.throws(() =>
+    operation({ ...issue, actions: ["receive"] }, "receive", randomUUID(), {
+      X: { quantity: 1, damaged: 0 },
+    }),
+  );
+  assert.ok(
+    operation(issue, "writeoff", randomUUID(), {}, "Verified breakage"),
+  );
+});

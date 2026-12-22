@@ -9,10 +9,61 @@ const instant = z.string().datetime({ offset: true });
 const minor = z.number().int().safe();
 const count = minor.nonnegative();
 const row = z.strictObject({
+  businessDate: z.string().date().optional(),
+  billedMinor: minor.optional(),
+  refundsMinor: minor.optional(),
+  completedSales: count.optional(),
+  lastRecordAt: instant.nullish(),
+  closes: z
+    .array(
+      z
+        .strictObject({
+          id,
+          name: id.optional(),
+          at: instant,
+          expected: minor.optional(),
+          counted: minor.optional(),
+          variance: minor.optional(),
+        })
+        .refine(
+          (c) =>
+            c.variance === undefined ||
+            (c.counted != null &&
+              c.expected != null &&
+              c.counted - c.expected === c.variance),
+        ),
+    )
+    .max(100)
+    .optional(),
+  approvals: z.array(z.strictObject({ id, expiresAt: instant })).optional(),
+  lowStock: z
+    .strictObject({
+      count,
+      at: instant,
+      state: z.enum(["delayed", "partial"]),
+      items: z
+        .array(
+          z.strictObject({
+            name: z.string(),
+            unit: id,
+            availableMilli: minor,
+            thresholdMilli: count,
+          }),
+        )
+        .max(100),
+    })
+    .nullish(),
   companyId: id,
   actions: z
     .array(
       z.enum([
+        "report",
+        "export",
+        "cash",
+        "cost",
+        "approvals",
+        "hold",
+        "writeoff",
         "summary",
         "stock",
         "transfers",
@@ -63,9 +114,33 @@ export function validateSummary(input: unknown, context: BusinessContext) {
       (r.coverage === "complete" && !r.observedAt)
     )
       throw Error("Invalid scope");
-    if (!context.capabilities.includes("tenders.read"))
+    if (
+      r.billedMinor != null &&
+      r.refundsMinor != null &&
+      r.netMinor !== r.billedMinor - r.refundsMinor
+    )
+      throw Error("Totals mismatch");
+    if (
+      !context.capabilities.includes("tenders.read") ||
+      (r.actions && !r.actions.includes("cash"))
+    ) {
       delete r.cashVarianceMinor;
+      delete r.closes;
+    }
+    if (
+      !context.capabilities.includes("approvals.read") ||
+      !r.actions?.includes("approvals")
+    )
+      delete r.approvals;
+    if (
+      !context.capabilities.includes("stock.read") ||
+      !r.actions?.includes("stock")
+    )
+      delete r.lowStock;
     if (r.coverage === "missing") {
+      delete r.billedMinor;
+      delete r.refundsMinor;
+      delete r.completedSales;
       delete r.netMinor;
       delete r.cashVarianceMinor;
     }
@@ -73,13 +148,24 @@ export function validateSummary(input: unknown, context: BusinessContext) {
   return data;
 }
 export function totals(rows: Location[]) {
-  const groups = new Map<string, { row: Location; net: number | null }>();
+  const groups = new Map<
+    string,
+    { row: Location; net: number | null; provisional: number | null }
+  >();
   for (const r of rows) {
     const key = JSON.stringify([r.start, r.end, r.currency, r.precision]);
     const prior = groups.get(key);
-    const amount = (prior?.net ?? 0) + (r.netMinor ?? 0);
+    const amount = (prior?.provisional ?? 0) + (r.netMinor ?? 0);
     groups.set(key, {
       row: r,
+      provisional:
+        prior?.provisional === null ||
+        r.netMinor == null ||
+        r.coverage === "missing" ||
+        r.coverage === "stale" ||
+        !Number.isSafeInteger(amount)
+          ? null
+          : amount,
       net:
         prior?.net === null ||
         r.netMinor == null ||
@@ -91,7 +177,15 @@ export function totals(rows: Location[]) {
   }
   return [...groups.values()];
 }
-const quantity = z.number().finite();
+const quantity = z
+  .union([
+    z.number(),
+    z
+      .string()
+      .regex(/^-?\d+(?:\.\d+)?$/)
+      .transform(Number),
+  ])
+  .pipe(z.number().finite());
 export const stock = z.strictObject({
   items: z
     .array(
@@ -99,13 +193,17 @@ export const stock = z.strictObject({
         itemId: id,
         sku: id,
         name: z.string().min(1),
-        barcode: id.nullable(),
+        barcode: z.string().nullish(),
+        variantId: id.nullish(),
+        basis: z.literal("approved standard").optional(),
+        valueMinor: minor.optional(),
+        low: z.boolean().optional(),
         unit: id,
         onHand: quantity.nullable(),
         incoming: quantity.nullish(),
-        threshold: quantity.nullable(),
+        threshold: quantity.nullish(),
         unitCostMinor: minor.nullish(),
-        observedAt: instant,
+        observedAt: instant.nullable(),
       }),
     )
     .max(100),
@@ -122,7 +220,7 @@ export const movements = z.strictObject({
           delta: quantity,
           before: quantity,
           after: quantity,
-          reference: id,
+          reference: id.optional(),
         })
         .refine((m) => Math.abs(m.before + m.delta - m.after) < 1e-8),
     )
@@ -130,7 +228,14 @@ export const movements = z.strictObject({
   nextCursor: z.string().max(1024).nullish(),
   truncated: z.boolean().optional(),
 });
-export const action = z.enum(["approve", "dispatch", "receive", "cancel"]);
+export const action = z.enum([
+  "hold",
+  "writeoff",
+  "approve",
+  "dispatch",
+  "receive",
+  "cancel",
+]);
 export type Action = z.infer<typeof action>;
 const line = z
   .strictObject({
@@ -140,6 +245,10 @@ const line = z
     unit: id,
     sourceItem: id,
     destinationItem: id,
+    sourceBefore: count.optional(),
+    destinationBefore: count.optional(),
+    unitCostMinor: count.optional(),
+    inTransit: count.optional(),
     received: count,
     damaged: count,
   })
@@ -150,7 +259,10 @@ export const transfer = z
     version: count,
     from: id,
     to: id,
+    reason: z.string().max(200).optional(),
     status: z.enum([
+      "held",
+      "written_off",
       "requested",
       "approved",
       "transit",
@@ -160,7 +272,28 @@ export const transfer = z
     ]),
     lines: z.array(line).min(1).max(100),
     actions: z.array(action),
-    timeline: z.array(z.unknown()).max(500),
+    timeline: z
+      .array(
+        z.strictObject({
+          action: id,
+          at: instant,
+          actor: id,
+          operationId: id,
+          reason: z.string().optional(),
+          changes: z.array(
+            z.strictObject({
+              item: id.optional(),
+              branch: id.optional(),
+              before: count.optional(),
+              after: count.optional(),
+              sku: id,
+              damaged: count.optional(),
+              writtenOff: count.optional(),
+            }),
+          ),
+        }),
+      )
+      .max(20),
   })
   .refine((t) => new Set(t.lines.map((l) => l.sku)).size === t.lines.length);
 export type Transfer = z.infer<typeof transfer>;
@@ -171,7 +304,9 @@ export function endpoints(data: Summary, from: string, to: string) {
     !source ||
     !dest ||
     source === dest ||
-    source.companyId !== dest.companyId
+    source.companyId !== dest.companyId ||
+    source.currency !== dest.currency ||
+    source.precision !== dest.precision
   )
     throw Error("Invalid endpoints");
   return [source, dest] as const;
@@ -179,7 +314,7 @@ export function endpoints(data: Summary, from: string, to: string) {
 export const requestLines = z
   .array(z.strictObject({ sku: id, quantity: count.positive() }))
   .min(1)
-  .max(100)
+  .max(30)
   .refine((lines) => new Set(lines.map((l) => l.sku)).size === lines.length);
 
 export function allowedStage(status: Transfer["status"], step: Action) {
@@ -190,8 +325,12 @@ export function allowedStage(status: Transfer["status"], step: Action) {
       return status === "approved";
     case "cancel":
       return status === "requested" || status === "approved";
+    case "hold":
+      return status === "transit";
+    case "writeoff":
+      return status === "disputed";
     case "receive":
-      return status === "transit" || status === "disputed";
+      return status === "transit" || status === "held";
   }
 }
 export function operation(
@@ -199,6 +338,7 @@ export function operation(
   step: Action,
   operationId: string,
   counts: Record<string, { quantity: number; damaged: number }>,
+  reason?: string,
 ) {
   if (!allowedStage(t.status, step) || !t.actions.includes(step))
     throw Error("Denied");
@@ -206,6 +346,8 @@ export function operation(
     operationId: z.string().uuid().parse(operationId),
     version: t.version,
   };
+  if (step === "hold" || step === "writeoff")
+    return { ...base, reason: z.string().trim().min(1).max(200).parse(reason) };
   if (step !== "receive") return base;
   const lines = t.lines
     .map((l) => {

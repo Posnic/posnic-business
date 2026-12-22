@@ -98,7 +98,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
             (Math.floor(Date.now() / 86400000) + 1) * 86400000,
           ).toISOString(),
           observedAt: date(-1000),
-          actions: ["summary", "stock", "transfers", "receive"],
+          actions: ["summary", "cash", "stock", "transfers", "receive"],
         })),
       };
     } else if (path.endsWith("/owner/v1/stock"))

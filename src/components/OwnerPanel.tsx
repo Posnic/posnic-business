@@ -265,7 +265,6 @@ function Report({
     );
   return (
     <View style={{ gap: 12 }}>
-      {" "}
       <Text
         accessibilityRole="header"
         style={{ fontWeight: "700", fontSize: 22, color: "#16846c" }}
@@ -292,14 +291,18 @@ function Report({
       )}
       {rows.length > 1 && (
         <Card>
-          {totals(rows).map(({ row, net }, i) => (
+          {totals(rows).map(({ row, net, provisional }, i) => (
             <Label key={i}>
               {stamp(row.start, row.zone)} – {stamp(row.end, row.zone)} ·{" "}
               {row.zone}
               {"\n"}
               {t("salesAfterReturns")} · {row.currency}{" "}
               {net === null
-                ? "— incomplete"
+                ? provisional === null
+                  ? "— incomplete"
+                  : formatMoney(provisional, row.currency, row.precision) +
+                    " · " +
+                    t("summaryPartial")
                 : formatMoney(net, row.currency, row.precision)}
             </Label>
           ))}
@@ -317,7 +320,9 @@ function Report({
       {rows.map((r) => (
         <Card key={r.branchId}>
           <Label>
-            {r.name} · {r.branchId} · {r.currency}
+            {r.name} · {r.currency}
+            {"\n"}
+            {r.branchId}
           </Label>
           <Label>
             {t("salesAfterReturns")} ·{" "}
@@ -325,6 +330,35 @@ function Report({
               ? "—"
               : formatMoney(r.netMinor, r.currency, r.precision)}
           </Label>
+
+          {r.completedSales != null && (
+            <Label>
+              {t("issuedBills")} · {r.completedSales}
+            </Label>
+          )}
+          {r.refundsMinor != null && (
+            <Label>
+              {t("returnsOnDay")} ·{" "}
+              {formatMoney(r.refundsMinor, r.currency, r.precision)}
+            </Label>
+          )}
+          {r.approvals && (
+            <Label>
+              {t("approvals")} · {r.approvals.length}
+            </Label>
+          )}
+          {r.lowStock !== undefined && (
+            <Label>
+              {t("lowStock")} ·{" "}
+              {r.lowStock
+                ? r.lowStock.count +
+                  " · " +
+                  r.lowStock.state +
+                  " · " +
+                  stamp(r.lowStock.at, r.zone)
+                : "—"}
+            </Label>
+          )}
           {r.cashVarianceMinor != null && (
             <Label>
               Cash difference ·{" "}
@@ -335,6 +369,25 @@ function Report({
             {r.coverage} · {r.observedAt ? stamp(r.observedAt, r.zone) : "—"} ·{" "}
             {r.zone}
           </Label>
+
+          {rows.length === 1 &&
+            r.closes?.map((c) => (
+              <Label key={c.id}>
+                {c.name ?? c.id} · {stamp(c.at, r.zone)}
+                {"\n"}Expected{" "}
+                {c.expected == null
+                  ? "—"
+                  : formatMoney(c.expected, r.currency, r.precision)}{" "}
+                · counted{" "}
+                {c.counted == null
+                  ? "—"
+                  : formatMoney(c.counted, r.currency, r.precision)}{" "}
+                · difference{" "}
+                {c.variance == null
+                  ? "—"
+                  : formatMoney(c.variance, r.currency, r.precision)}
+              </Label>
+            ))}
           {!branch && context.branches.length > 1 && (
             <Button
               secondary
@@ -387,6 +440,7 @@ function Inventory({
   const [ref, lookup] = useState(""),
     [detail, display] = useState<Transfer>(),
     [reason, explain] = useState(""),
+    [resolution, justify] = useState(""),
     [to, target] = useState("");
   const [lines, update] = useState<{ sku: string; quantity: number }[]>([]);
   const [counts, count] = useState<
@@ -405,7 +459,11 @@ function Inventory({
   }
   const source = data.rows.find((r) => r.branchId === id)!;
   const destinations = data.rows.filter(
-    (r) => r.companyId === source.companyId && r !== source,
+    (r) =>
+      r.companyId === source.companyId &&
+      r !== source &&
+      r.currency === source.currency &&
+      r.precision === source.precision,
   );
   const transfers = destinations.some((d) =>
     permits(data, id, d.branchId, "transfers"),
@@ -464,6 +522,7 @@ function Inventory({
     void run(async () => show(await api.history(data, id, key, cursor)));
   }
   function read(key = ref) {
+    justify("");
     display(undefined);
     count({});
     void run(async () => {
@@ -479,8 +538,9 @@ function Inventory({
       const result =
         confirm === "request"
           ? await api.request(data, id, to, reason, lines, op)
-          : await api.act(data, detail!, confirm, op, counts);
+          : await api.act(data, detail!, confirm, op, counts, resolution);
       display(result);
+      justify("");
       setRecent(undefined);
       lookup(result.id);
       update([]);
@@ -495,7 +555,10 @@ function Inventory({
     return (
       <Card>
         <Label>
-          {confirm} · {confirm === "request" ? reason : detail!.id}
+          {confirm === "hold" || confirm === "writeoff"
+            ? confirm + " · " + resolution
+            : confirm}{" "}
+          · {confirm === "request" ? reason : detail!.id}
         </Label>
         <Label>
           {name(confirm === "request" ? id : detail!.from)} →{" "}
@@ -509,11 +572,17 @@ function Inventory({
                 (counts[l.sku]?.quantity ?? 0) +
                 " · damaged " +
                 (counts[l.sku]?.damaged ?? 0)
-              : l.quantity}
+              : confirm === "writeoff" && "damaged" in l
+                ? "Write off " + l.damaged
+                : l.quantity}
           </Label>
         ))}
         <Label>
-          Availability is checked at dispatch. A request reserves no stock.
+          {confirm === "writeoff"
+            ? "This records the damaged units as a loss."
+            : confirm === "hold"
+              ? "Keep outstanding stock in transit for investigation."
+              : "Availability is checked at dispatch. A request reserves no stock."}
         </Label>
         <Button label={"Confirm " + confirm} disabled={busy} onPress={submit} />
         <Button
@@ -546,7 +615,7 @@ function Inventory({
         />
         <Button
           label={"Search stock at " + source.name}
-          disabled={busy || !query.trim()}
+          disabled={busy || !query.trim() || query.trim().length > 80}
           onPress={() => find()}
         />
         {items?.truncated && (
@@ -565,6 +634,12 @@ function Inventory({
             {i.threshold != null &&
               i.onHand != null &&
               i.onHand <= i.threshold && <Label>{t("lowStock")}</Label>}
+            {i.valueMinor != null && (
+              <Label>
+                Approved standard value ·{" "}
+                {formatMoney(i.valueMinor, source.currency, source.precision)}
+              </Label>
+            )}
             {i.unitCostMinor != null && (
               <Label>
                 Unit cost{" "}
@@ -576,7 +651,10 @@ function Inventory({
               </Label>
             )}
             <Label>
-              {stamp(i.observedAt, source.zone)} · {source.zone}
+              {i.observedAt
+                ? stamp(i.observedAt, source.zone)
+                : "Time unavailable"}{" "}
+              · {source.zone}
             </Label>
             <Button
               secondary
@@ -589,7 +667,8 @@ function Inventory({
                 {!history.movements.length && <Label>No movements</Label>}
                 {history.movements.map((m) => (
                   <Label key={m.id}>
-                    {m.at} · {m.reference} · {m.before} → {m.after} ({m.delta})
+                    {m.at} · {m.reference ?? m.id} · {m.before} → {m.after} (
+                    {m.delta})
                   </Label>
                 ))}
                 {history.nextCursor && (
@@ -608,6 +687,7 @@ function Inventory({
                 label={"Add " + i.sku + " to request"}
                 disabled={
                   busy ||
+                  lines.length >= 30 ||
                   items.truncated ||
                   !!items.nextCursor ||
                   items.items.filter(
@@ -749,13 +829,31 @@ function Inventory({
                   the receiving location.
                 </Label>
               )}
+              {detail.reason && <Label>{detail.reason}</Label>}
               {detail.lines.map((l) => (
                 <View key={l.sku}>
                   <Label>
                     {l.sku} · {l.unit} · requested {l.quantity} · accepted{" "}
                     {l.received} · damaged {l.damaged} · outstanding{" "}
-                    {l.quantity - l.received - l.damaged}
+                    {detail.status === "cancelled"
+                      ? 0
+                      : l.quantity - l.received - l.damaged}
                   </Label>
+                  {l.inTransit != null && (
+                    <Label>
+                      In transit · {l.inTransit} {l.unit}
+                    </Label>
+                  )}
+                  {l.unitCostMinor != null && (
+                    <Label>
+                      Unit cost ·{" "}
+                      {formatMoney(
+                        l.unitCostMinor,
+                        source.currency,
+                        source.precision,
+                      )}
+                    </Label>
+                  )}
                   {detail.actions.includes("receive") &&
                     !uncertain &&
                     (["quantity", "damaged"] as const).map((k) => (
@@ -781,15 +879,33 @@ function Inventory({
                     ))}
                 </View>
               ))}
+              {detail.actions.some((a) => a === "hold" || a === "writeoff") &&
+                !uncertain && (
+                  <Field
+                    label="Reason for hold or write-off"
+                    value={resolution}
+                    change={justify}
+                  />
+                )}
               {!uncertain &&
                 detail.actions.map((step) => (
                   <Button
                     key={step}
-                    disabled={busy}
+                    disabled={
+                      busy ||
+                      ((step === "hold" || step === "writeoff") &&
+                        !resolution.trim())
+                    }
                     label={"Review " + step}
                     onPress={() => {
                       try {
-                        operation(detail, step, randomUUID(), counts);
+                        operation(
+                          detail,
+                          step,
+                          randomUUID(),
+                          counts,
+                          resolution,
+                        );
                         review(step);
                       } catch {
                         say(
@@ -799,6 +915,27 @@ function Inventory({
                     }}
                   />
                 ))}
+              {detail.timeline.map((e) => (
+                <Label key={e.operationId}>
+                  {stamp(e.at, source.zone)} · {e.action} · {e.actor}{" "}
+                  {e.reason ?? ""}
+                  {e.changes
+                    .map(
+                      (c) =>
+                        "\n" +
+                        c.sku +
+                        " · " +
+                        (c.writtenOff != null
+                          ? "written off " + c.writtenOff
+                          : c.before +
+                            " → " +
+                            c.after +
+                            " · damaged " +
+                            c.damaged),
+                    )
+                    .join("")}
+                </Label>
+              ))}
             </>
           )}
         </Card>

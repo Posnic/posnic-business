@@ -64,6 +64,10 @@ export function ownerClient(
       context.capabilities.includes("stock.read") &&
         permits(data, t.from, t.to, "transfers"),
     );
+    if (
+      !endpoints(data, t.from, t.to).every((r) => r.actions?.includes("cost"))
+    )
+      for (const line of t.lines) delete line.unitCostMinor;
     t.actions = t.actions.filter(
       (a) => allowedStage(t.status, a) && permits(data, t.from, t.to, a),
     );
@@ -167,8 +171,16 @@ export function ownerClient(
             new URLSearchParams({ branchId, q, ...(cursor ? { cursor } : {}) }),
         ),
       );
-      if (!data.capabilities.includes("cost"))
-        for (const item of page.items) delete item.unitCostMinor;
+      if (
+        !data.rows
+          .find((r) => r.branchId === branchId)
+          ?.actions?.includes("cost")
+      )
+        for (const item of page.items) {
+          delete item.unitCostMinor;
+          delete item.valueMinor;
+          delete item.basis;
+        }
       return page;
     },
     async history(
@@ -216,7 +228,7 @@ export function ownerClient(
             version: 0,
             from,
             to,
-            reason: z.string().trim().min(1).max(500).parse(reason),
+            reason: z.string().trim().min(1).max(200).parse(reason),
             lines: requestLines.parse(lines),
           }),
         ),
@@ -245,9 +257,10 @@ export function ownerClient(
       step: Action,
       operationId: string,
       counts: Parameters<typeof operation>[3],
+      reason?: string,
     ) {
       writable(data, t.from, t.to, step);
-      const body = operation(t, step, operationId, counts);
+      const body = operation(t, step, operationId, counts, reason);
       const result = check(
         data,
         transfer.parse(await call("/transfers/" + t.id + "/" + step, body)),
