@@ -91,8 +91,12 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
         ...fixture,
         rows: fixture.rows.map((r) => ({
           ...r,
-          start: new Date(0).toISOString(),
-          end: "2099-01-01T00:00:00Z",
+          start: new Date(
+            Math.floor(Date.now() / 86400000) * 86400000,
+          ).toISOString(),
+          end: new Date(
+            (Math.floor(Date.now() / 86400000) + 1) * 86400000,
+          ).toISOString(),
           observedAt: date(-1000),
           actions: ["summary", "stock", "transfers", "receive"],
         })),
@@ -133,8 +137,13 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
       expect(body.version).toBe(3 + posts);
       received += body.lines[0].quantity;
       posts++;
+      if (posts === 1) {
+        await route.abort("failed");
+        return;
+      }
       result = detail();
-    } else {
+    } else if (path.includes("/operations/")) result = detail();
+    else {
       await route.fulfill({ status: 404, json: {} });
       return;
     }
@@ -173,6 +182,11 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
     await page.getByLabel("BOX · accept").fill(String(amount));
     await click("Review receive");
     await click("Confirm receive");
+    if (amount === 4) {
+      await expect(page.getByText(/Outcome unknown/)).toBeVisible();
+      await click("Refresh locations");
+      await click("Check operation");
+    }
     await expect(
       page.getByText(new RegExp("outstanding " + (amount === 4 ? 2 : 0))),
     ).toBeVisible();

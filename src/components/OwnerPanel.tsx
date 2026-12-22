@@ -16,7 +16,17 @@ import {
 import { ownerClient } from "../services/owner";
 import { businessFetch } from "../platform/network";
 import { ConnectionError } from "../services/businessConnection";
-import { t } from "../i18n";
+import { t, getFormatLocale } from "../i18n";
+// Retain only an operation identifier while this exact credential remains in memory.
+// A lost response never triggers a second POST.
+const pending = new WeakMap<Credential, Map<string, string>>();
+function stamp(value: string, zone: string) {
+  return new Intl.DateTimeFormat(getFormatLocale(), {
+    timeZone: zone,
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
 type Client = ReturnType<typeof ownerClient>;
 type Result<K extends keyof Client> = Awaited<ReturnType<Client[K]>>;
 type Props = {
@@ -42,11 +52,13 @@ export function Field({
   value,
   change,
   numeric = false,
+  disabled = false,
 }: {
   label: string;
   value: string;
   change: (v: string) => void;
   numeric?: boolean;
+  disabled?: boolean;
 }) {
   const dark = useColorScheme() === "dark";
   return (
@@ -55,6 +67,7 @@ export function Field({
       <TextInput
         accessibilityLabel={label}
         value={value}
+        editable={!disabled}
         maxLength={128}
         autoCapitalize="none"
         autoCorrect={false}
@@ -252,6 +265,13 @@ function Report({
     );
   return (
     <View style={{ gap: 12 }}>
+      {" "}
+      <Text
+        accessibilityRole="header"
+        style={{ fontWeight: "700", fontSize: 22, color: "#16846c" }}
+      >
+        {t("today")}
+      </Text>
       {!branch && companies.length > 1 && (
         <Card>
           <Label>Management view · separate company books</Label>
@@ -274,7 +294,8 @@ function Report({
         <Card>
           {totals(rows).map(({ row, net }, i) => (
             <Label key={i}>
-              {row.start} – {row.end}
+              {stamp(row.start, row.zone)} – {stamp(row.end, row.zone)} ·{" "}
+              {row.zone}
               {"\n"}
               {t("salesAfterReturns")} · {row.currency}{" "}
               {net === null
@@ -311,7 +332,8 @@ function Report({
             </Label>
           )}
           <Label>
-            {r.coverage} · {r.observedAt ?? "—"} · {r.zone}
+            {r.coverage} · {r.observedAt ? stamp(r.observedAt, r.zone) : "—"} ·{" "}
+            {r.zone}
           </Label>
           {!branch && context.branches.length > 1 && (
             <Button
@@ -327,6 +349,7 @@ function Report({
         context.capabilities.includes("stock.read") && (
           <Inventory
             key={rows[0]!.branchId}
+            credential={credential}
             api={api}
             data={data}
             id={rows[0]!.branchId}
@@ -340,12 +363,14 @@ function Report({
 }
 
 function Inventory({
+  credential,
   api,
   data,
   id,
   onAccessLost,
   signal,
 }: {
+  credential: Credential;
   api: Client;
   data: Summary;
   id: string;
@@ -368,7 +393,16 @@ function Inventory({
     Record<string, { quantity: number; damaged: number }>
   >({});
   const [confirm, review] = useState<Action | "request">(),
-    [uncertain, hold] = useState("");
+    [uncertain, setUncertain] = useState(
+      () => pending.get(credential)?.get(id) ?? "",
+    );
+  function hold(op: string) {
+    const entries = pending.get(credential) ?? new Map<string, string>();
+    if (op) entries.set(id, op);
+    else entries.delete(id);
+    pending.set(credential, entries);
+    setUncertain(op);
+  }
   const source = data.rows.find((r) => r.branchId === id)!;
   const destinations = data.rows.filter(
     (r) => r.companyId === source.companyId && r !== source,
@@ -389,7 +423,9 @@ function Inventory({
     loading(true);
     say("");
     try {
+      if (op) hold(op);
       await task();
+      if (op) hold("");
     } catch (e) {
       if (signal.aborted) return;
       if (
@@ -401,9 +437,12 @@ function Inventory({
       }
       if (op) {
         display(undefined);
-        if (e instanceof ConnectionError && e.problem === "conflict")
-          say("Version changed. Read the transfer and balances again.");
-        else hold(op);
+        if (e instanceof ConnectionError && e.problem === "conflict") {
+          hold("");
+          say(
+            "Refresh locations and read the latest transfer before trying again.",
+          );
+        } else hold(op);
       } else
         say("Could not verify this record. Check the details and refresh.");
     } finally {
@@ -496,6 +535,7 @@ function Inventory({
       )}
       <Card>
         <Field
+          disabled={busy}
           label="Item, SKU or barcode"
           value={query}
           change={(v) => {
@@ -535,7 +575,9 @@ function Inventory({
                 )}
               </Label>
             )}
-            <Label>{i.observedAt}</Label>
+            <Label>
+              {stamp(i.observedAt, source.zone)} · {source.zone}
+            </Label>
             <Button
               secondary
               disabled={busy}
@@ -566,6 +608,8 @@ function Inventory({
                 label={"Add " + i.sku + " to request"}
                 disabled={
                   busy ||
+                  items.truncated ||
+                  !!items.nextCursor ||
                   items.items.filter(
                     (x) =>
                       x.sku === i.sku ||
@@ -678,6 +722,7 @@ function Inventory({
             />
           )}
           <Field
+            disabled={busy}
             label="Transfer reference"
             value={ref}
             change={(v) => {
@@ -698,11 +743,17 @@ function Inventory({
               <Label>
                 {name(detail.from)} → {name(detail.to)}
               </Label>
+              {detail.status === "disputed" && (
+                <Label>
+                  Damaged units remain quarantined. Review the discrepancy with
+                  the receiving location.
+                </Label>
+              )}
               {detail.lines.map((l) => (
                 <View key={l.sku}>
                   <Label>
-                    {l.sku} · requested {l.quantity} · accepted {l.received} ·
-                    damaged {l.damaged} · outstanding{" "}
+                    {l.sku} · {l.unit} · requested {l.quantity} · accepted{" "}
+                    {l.received} · damaged {l.damaged} · outstanding{" "}
                     {l.quantity - l.received - l.damaged}
                   </Label>
                   {detail.actions.includes("receive") &&

@@ -13,6 +13,7 @@ import {
   transfer,
   endpoints,
   permits,
+  allowedStage,
   operation,
   requestLines,
   validateSummary,
@@ -63,7 +64,9 @@ export function ownerClient(
       context.capabilities.includes("stock.read") &&
         permits(data, t.from, t.to, "transfers"),
     );
-    t.actions = t.actions.filter((a) => permits(data, t.from, t.to, a));
+    t.actions = t.actions.filter(
+      (a) => allowedStage(t.status, a) && permits(data, t.from, t.to, a),
+    );
     return t;
   }
   function writable(
@@ -218,7 +221,21 @@ export function ownerClient(
           }),
         ),
       );
-      if (t.from !== from || t.to !== to)
+      if (
+        t.from !== from ||
+        t.to !== to ||
+        t.status !== "requested" ||
+        t.lines.length !== lines.length ||
+        !lines.every((line) =>
+          t.lines.some(
+            (l) =>
+              l.sku === line.sku &&
+              l.quantity === line.quantity &&
+              l.damaged === 0 &&
+              l.received === 0,
+          ),
+        )
+      )
         throw new ConnectionError("invalidResponse");
       return t;
     },
@@ -239,7 +256,22 @@ export function ownerClient(
         result.id !== t.id ||
         result.from !== t.from ||
         result.to !== t.to ||
-        result.version <= t.version
+        result.version <= t.version ||
+        result.lines.length !== t.lines.length ||
+        !t.lines.every((l) => {
+          const row = result.lines.find((r) => r.sku === l.sku);
+          const delta = step === "receive" ? counts[l.sku] : undefined;
+          return (
+            row &&
+            row.sourceItem === l.sourceItem &&
+            row.destinationItem === l.destinationItem &&
+            row.unit === l.unit &&
+            row.variantId === l.variantId &&
+            row.quantity === l.quantity &&
+            row.received === l.received + (delta?.quantity ?? 0) &&
+            row.damaged === l.damaged + (delta?.damaged ?? 0)
+          );
+        })
       )
         throw new ConnectionError("invalidResponse");
       return result;

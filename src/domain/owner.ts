@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { BusinessContext } from "./contracts";
-const id = z.string().trim().min(1).max(128);
+const id = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((v) => v === v.trim());
 const instant = z.string().datetime({ offset: true });
 const minor = z.number().int().safe();
 const count = minor.nonnegative();
@@ -177,13 +181,27 @@ export const requestLines = z
   .min(1)
   .max(100)
   .refine((lines) => new Set(lines.map((l) => l.sku)).size === lines.length);
+
+export function allowedStage(status: Transfer["status"], step: Action) {
+  switch (step) {
+    case "approve":
+      return status === "requested";
+    case "dispatch":
+      return status === "approved";
+    case "cancel":
+      return status === "requested" || status === "approved";
+    case "receive":
+      return status === "transit" || status === "disputed";
+  }
+}
 export function operation(
   t: Transfer,
   step: Action,
   operationId: string,
   counts: Record<string, { quantity: number; damaged: number }>,
 ) {
-  if (!t.actions.includes(step)) throw Error("Denied");
+  if (!allowedStage(t.status, step) || !t.actions.includes(step))
+    throw Error("Denied");
   const base = {
     operationId: z.string().uuid().parse(operationId),
     version: t.version,

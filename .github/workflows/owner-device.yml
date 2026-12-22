@@ -1,0 +1,51 @@
+name: Business owner device QA
+on:
+  push:
+    branches: [codex/owner-mobile-1223]
+    paths: [.github/workflows/owner-device.yml]
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-26-intel
+    timeout-minutes: 50
+    env:
+      EXPO_PUBLIC_OWNER_PILOT: "1"
+      POSNIC_IOS_BUILD_NUMBER: "122301"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Package arm64 for isolated device testing
+        run: |
+          set -eo pipefail
+          npx expo prebuild --platform ios --no-install
+          (cd ios && pod install)
+          xcodebuild -workspace ios/PosnicBusiness.xcworkspace -scheme PosnicBusiness -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build -quiet
+          mkdir Payload
+          app=Payload/PosnicBusiness.app
+          ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/PosnicBusiness.app" "$app"
+          test -s "$app/main.jsbundle"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$POSNIC_IOS_BUILD_NUMBER"
+          lipo "$app/PosnicBusiness" -verify_arch arm64
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep "$app"
+          ditto -c -k --keepParent Payload Business-owner-QA-122301.ipa
+          shasum -a 256 Business-owner-QA-122301.ipa > SHA256SUMS
+          echo "$GITHUB_SHA" > SOURCE_COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: business-owner-device-qa
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            Business-owner-QA-122301.ipa
+            SHA256SUMS
+            SOURCE_COMMIT.txt
