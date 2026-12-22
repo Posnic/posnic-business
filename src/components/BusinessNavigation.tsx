@@ -1,3 +1,5 @@
+import { OwnerPanel } from "./OwnerPanel";
+import { ownerPilot } from "../services/owner";
 import { insightText } from "../i18n/insights";
 import { useShopWording } from "./useShopWording";
 import { canReadInbox } from "../services/notifications";
@@ -258,12 +260,17 @@ function Scope() {
   return (
     <Button
       secondary
-      label={selected?.name ?? t("allBranches")}
+      label={
+        selected && ownerPilot
+          ? selected.name + " · " + selected.id
+          : (selected?.name ?? t("allBranches"))
+      }
       onPress={() => navigation.navigate("Branches", { destination: "scope" })}
     />
   );
 }
 function Today() {
+  const focused = useIsFocused();
   useLocale();
   const navigation =
     useNavigation<NativeStackScreenProps<Routes>["navigation"]>();
@@ -284,16 +291,38 @@ function Today() {
       </Text>
       <Heading>{model.context.businessName}</Heading>
       <Scope />
+      {ownerPilot &&
+        focused &&
+        model.context.capabilities.includes("overview.read") &&
+        model.context.branches.length > 0 && (
+          <OwnerPanel
+            key={JSON.stringify([
+              model.context,
+              model.branch,
+              model.generation,
+              model.credential.expiresAt,
+            ])}
+            credential={model.credential}
+            context={model.context}
+            branch={model.branch}
+            onAccessLost={model.onAccessLost}
+            select={model.setBranch}
+          />
+        )}
       {model.context.capabilities.includes("overview.read") &&
       model.context.branches.length ? (
-        <LiveOverview
-          key={model.generation}
-          credential={model.credential}
-          context={model.context}
-          branch={model.branch}
-          onAccessLost={model.onAccessLost}
-          onRefreshBinding={setRefresh}
-        />
+        (!ownerPilot ||
+          !!model.branch ||
+          model.context.branches.length === 1) && (
+          <LiveOverview
+            key={model.generation}
+            credential={model.credential}
+            context={model.context}
+            branch={model.branch}
+            onAccessLost={model.onAccessLost}
+            onRefreshBinding={setRefresh}
+          />
+        )
       ) : (
         <Card>
           <Heading>{t("noAccess")}</Heading>
@@ -399,7 +428,7 @@ function Stock() {
         )}
       {focused && (
         <BusinessStock
-          key={model.generation}
+          key={JSON.stringify([model.generation, model.branch])}
           credential={model.credential}
           context={model.context}
           branch={model.branch}
@@ -732,7 +761,7 @@ function Branches({
       {model.context.branches.map((branch) => (
         <Button
           key={branch.id}
-          label={branch.name}
+          label={ownerPilot ? branch.name + " · " + branch.id : branch.name}
           secondary={model.branch !== branch.id}
           onPress={() => choose(branch.id)}
         />

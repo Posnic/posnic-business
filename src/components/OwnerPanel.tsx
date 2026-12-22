@@ -1,0 +1,757 @@
+import React, { useEffect, useState, useRef } from "react";
+import { AppState, Text, TextInput, View, useColorScheme } from "react-native";
+import { randomUUID } from "expo-crypto";
+import { Button, Card } from "./ui";
+import type { Credential } from "../services/sessionVault";
+import type { BusinessContext } from "../domain/contracts";
+import { formatMoney } from "../domain/money";
+import {
+  type Summary,
+  type Transfer,
+  type Action,
+  totals,
+  operation,
+  permits,
+} from "../domain/owner";
+import { ownerClient } from "../services/owner";
+import { businessFetch } from "../platform/network";
+import { ConnectionError } from "../services/businessConnection";
+import { t } from "../i18n";
+type Client = ReturnType<typeof ownerClient>;
+type Result<K extends keyof Client> = Awaited<ReturnType<Client[K]>>;
+type Props = {
+  context: BusinessContext;
+  credential: Credential;
+  branch: string | null;
+  onAccessLost: () => void;
+  select: (id: string) => void;
+};
+function Label({ children }: { children: React.ReactNode }) {
+  const dark = useColorScheme() === "dark";
+  return (
+    <Text
+      accessibilityLiveRegion="polite"
+      style={{ fontSize: 16, color: dark ? "#eef5fa" : "#172b37" }}
+    >
+      {children}
+    </Text>
+  );
+}
+export function Field({
+  label,
+  value,
+  change,
+  numeric = false,
+}: {
+  label: string;
+  value: string;
+  change: (v: string) => void;
+  numeric?: boolean;
+}) {
+  const dark = useColorScheme() === "dark";
+  return (
+    <View style={{ gap: 4 }}>
+      <Label>{label}</Label>
+      <TextInput
+        accessibilityLabel={label}
+        value={value}
+        maxLength={128}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType={numeric ? "number-pad" : "default"}
+        onChangeText={(v) => {
+          if (!numeric || /^\d*$/.test(v)) change(v);
+        }}
+        style={{
+          minHeight: 48,
+          padding: 10,
+          borderWidth: 1,
+          borderRadius: 10,
+          borderColor: "#78939a",
+          color: dark ? "white" : "#172b37",
+          fontSize: 17,
+        }}
+      />
+    </View>
+  );
+}
+export function OwnerPanel(props: Props) {
+  const [epoch, reload] = useState(0),
+    [active, setActive] = useState(AppState.currentState !== "background");
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) =>
+      setActive(state === "active"),
+    );
+    const timer = setTimeout(
+      () => setActive(false),
+      Math.max(
+        0,
+        Math.min(
+          2147483647,
+          Date.parse(props.credential.expiresAt) - Date.now(),
+        ),
+      ),
+    );
+    return () => {
+      listener.remove();
+      clearTimeout(timer);
+    };
+  }, [props.credential.expiresAt]);
+  if (!active || Date.now() >= Date.parse(props.credential.expiresAt))
+    return null;
+  return <Report {...props} key={epoch} refresh={() => reload((n) => n + 1)} />;
+}
+function Report({
+  context,
+  credential,
+  branch,
+  onAccessLost,
+  select,
+  refresh,
+}: Props & { refresh: () => void }) {
+  const [controller] = useState(() => new AbortController());
+  const [api] = useState(() =>
+    ownerClient(credential, context, {
+      fetcher: businessFetch,
+      signal: controller.signal,
+    }),
+  );
+  const [unsupported, absent] = useState(false);
+  const [data, set] = useState<Summary>(),
+    [fallback, compare] = useState<Result<"compare">>(),
+    [offset, page] = useState(0);
+  const [company, filter] = useState<string>(),
+    [sort, order] = useState(false),
+    [error, fail] = useState(false);
+  const [expired, expire] = useState(false);
+  const lost = useRef(onAccessLost);
+  lost.current = onAccessLost;
+  useEffect(() => () => controller.abort(), [controller]);
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(() => {
+      controller.abort();
+      expire(true);
+    }, 300000);
+    async function run() {
+      try {
+        if (!offset) {
+          try {
+            const value = await api.summary();
+            if (current) set(value);
+            return;
+          } catch (e) {
+            if (!(e instanceof ConnectionError && e.problem === "unsupported"))
+              throw e;
+          }
+        }
+        if (branch || context.branches.length === 1) absent(true);
+        if (!branch && context.branches.length > 1) {
+          const values = await api.compare(offset);
+          if (current) compare(values);
+        }
+      } catch (e) {
+        if (current && !controller.signal.aborted) {
+          if (
+            e instanceof ConnectionError &&
+            ["signInRequired", "accessChanged"].includes(e.problem)
+          )
+            lost.current();
+          else fail(true);
+        }
+      }
+    }
+    void run();
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [api, offset]);
+  if (expired || error)
+    return (
+      <Button
+        label={t("refresh")}
+        description={t("summaryUnavailable")}
+        onPress={refresh}
+      />
+    );
+  if (fallback)
+    return (
+      <Card>
+        <Label>{t("salesAfterReturns")}</Label>
+        {fallback.map((r, i) => {
+          const b = context.branches[offset + i]!;
+          return (
+            <Button
+              secondary
+              key={b.id}
+              label={b.name + " · " + b.id}
+              description={
+                r
+                  ? [
+                      r.businessDate,
+                      r.currency,
+                      formatMoney(
+                        r.salesAfterReturnsMinor,
+                        r.currency,
+                        r.currencyDigits,
+                      ),
+                      t(
+                        r.freshness.state === "partial"
+                          ? "summaryPartial"
+                          : "summaryDelayed",
+                      ),
+                      r.preparedAt,
+                    ].join(" · ")
+                  : t("summaryUnavailable")
+              }
+              onPress={() => select(b.id)}
+            />
+          );
+        })}
+        {offset > 0 && (
+          <Button
+            label={t("previous")}
+            onPress={() => {
+              compare(undefined);
+              page(offset - 6);
+            }}
+          />
+        )}
+        {offset + 6 < context.branches.length && (
+          <Button
+            label={t("next")}
+            onPress={() => {
+              compare(undefined);
+              page(offset + 6);
+            }}
+          />
+        )}
+        <Button secondary label={t("refresh")} onPress={refresh} />
+      </Card>
+    );
+  if (unsupported) return null;
+  if (!data || !data.rows.length)
+    return branch || context.branches.length === 1 ? null : (
+      <Label>{t(data ? "noAccess" : "summaryLoading")}</Label>
+    );
+  const companies = [...new Set(data.rows.map((r) => r.companyId))];
+  const rows = data.rows.filter(
+    (r) =>
+      (!branch || r.branchId === branch) &&
+      (!company || r.companyId === company),
+  );
+  if (sort)
+    rows.sort(
+      (a, b) =>
+        a.currency.localeCompare(b.currency) ||
+        a.precision - b.precision ||
+        a.start.localeCompare(b.start) ||
+        a.end.localeCompare(b.end) ||
+        (b.netMinor ?? -Infinity) - (a.netMinor ?? -Infinity),
+    );
+  return (
+    <View style={{ gap: 12 }}>
+      {!branch && companies.length > 1 && (
+        <Card>
+          <Label>Management view · separate company books</Label>
+          <Button
+            secondary={!!company}
+            label="All companies"
+            onPress={() => filter(undefined)}
+          />
+          {companies.map((c) => (
+            <Button
+              key={c}
+              secondary={company !== c}
+              label={"Company " + c}
+              onPress={() => filter(c)}
+            />
+          ))}
+        </Card>
+      )}
+      {rows.length > 1 && (
+        <Card>
+          {totals(rows).map(({ row, net }, i) => (
+            <Label key={i}>
+              {row.start} – {row.end}
+              {"\n"}
+              {t("salesAfterReturns")} · {row.currency}{" "}
+              {net === null
+                ? "— incomplete"
+                : formatMoney(net, row.currency, row.precision)}
+            </Label>
+          ))}
+          <Button
+            secondary
+            label={
+              sort
+                ? "Original order"
+                : "Sort by sales within each period and currency"
+            }
+            onPress={() => order(!sort)}
+          />
+        </Card>
+      )}
+      {rows.map((r) => (
+        <Card key={r.branchId}>
+          <Label>
+            {r.name} · {r.branchId} · {r.currency}
+          </Label>
+          <Label>
+            {t("salesAfterReturns")} ·{" "}
+            {r.netMinor == null
+              ? "—"
+              : formatMoney(r.netMinor, r.currency, r.precision)}
+          </Label>
+          {r.cashVarianceMinor != null && (
+            <Label>
+              Cash difference ·{" "}
+              {formatMoney(r.cashVarianceMinor, r.currency, r.precision)}
+            </Label>
+          )}
+          <Label>
+            {r.coverage} · {r.observedAt ?? "—"} · {r.zone}
+          </Label>
+          {!branch && context.branches.length > 1 && (
+            <Button
+              secondary
+              label={"Open " + r.name + " · " + r.branchId}
+              onPress={() => select(r.branchId)}
+            />
+          )}
+        </Card>
+      ))}
+      {rows.length === 1 &&
+        rows[0]!.actions?.includes("stock") &&
+        context.capabilities.includes("stock.read") && (
+          <Inventory
+            key={rows[0]!.branchId}
+            api={api}
+            data={data}
+            id={rows[0]!.branchId}
+            onAccessLost={onAccessLost}
+            signal={controller.signal}
+          />
+        )}
+      <Button secondary label="Refresh locations" onPress={refresh} />
+    </View>
+  );
+}
+
+function Inventory({
+  api,
+  data,
+  id,
+  onAccessLost,
+  signal,
+}: {
+  api: Client;
+  data: Summary;
+  id: string;
+  onAccessLost: () => void;
+  signal: AbortSignal;
+}) {
+  const [query, search] = useState(""),
+    [items, list] = useState<Result<"search">>(),
+    [history, show] = useState<Result<"history">>(),
+    [item, pick] = useState("");
+  const [busy, loading] = useState(false),
+    lock = useRef(false),
+    [notice, say] = useState("");
+  const [ref, lookup] = useState(""),
+    [detail, display] = useState<Transfer>(),
+    [reason, explain] = useState(""),
+    [to, target] = useState("");
+  const [lines, update] = useState<{ sku: string; quantity: number }[]>([]);
+  const [counts, count] = useState<
+    Record<string, { quantity: number; damaged: number }>
+  >({});
+  const [confirm, review] = useState<Action | "request">(),
+    [uncertain, hold] = useState("");
+  const source = data.rows.find((r) => r.branchId === id)!;
+  const destinations = data.rows.filter(
+    (r) => r.companyId === source.companyId && r !== source,
+  );
+  const transfers = destinations.some((d) =>
+    permits(data, id, d.branchId, "transfers"),
+  );
+  const eligible = destinations.filter((d) =>
+    permits(data, id, d.branchId, "request"),
+  );
+  const create = eligible.length > 0;
+  const [recent, setRecent] = useState<Transfer[]>();
+  const name = (key: string) =>
+    data.rows.find((r) => r.branchId === key)?.name + " · " + key;
+  async function run(task: () => Promise<void>, op?: string) {
+    if (lock.current || signal.aborted) return;
+    lock.current = true;
+    loading(true);
+    say("");
+    try {
+      await task();
+    } catch (e) {
+      if (signal.aborted) return;
+      if (
+        e instanceof ConnectionError &&
+        ["signInRequired", "accessChanged"].includes(e.problem)
+      ) {
+        onAccessLost();
+        return;
+      }
+      if (op) {
+        display(undefined);
+        if (e instanceof ConnectionError && e.problem === "conflict")
+          say("Version changed. Read the transfer and balances again.");
+        else hold(op);
+      } else
+        say("Could not verify this record. Check the details and refresh.");
+    } finally {
+      lock.current = false;
+      loading(false);
+      review(undefined);
+    }
+  }
+  function find(cursor?: string) {
+    list(undefined);
+    show(undefined);
+    void run(async () =>
+      list(await api.search(data, id, query.trim(), cursor)),
+    );
+  }
+  function changes(key: string, cursor?: string) {
+    pick(key);
+    show(undefined);
+    void run(async () => show(await api.history(data, id, key, cursor)));
+  }
+  function read(key = ref) {
+    display(undefined);
+    count({});
+    void run(async () => {
+      const result = await api.detail(data, key.trim());
+      if (![result.from, result.to].includes(id)) throw Error("Wrong location");
+      display(result);
+    });
+  }
+  function submit() {
+    if (!confirm || busy || uncertain) return;
+    const op = randomUUID();
+    void run(async () => {
+      const result =
+        confirm === "request"
+          ? await api.request(data, id, to, reason, lines, op)
+          : await api.act(data, detail!, confirm, op, counts);
+      display(result);
+      setRecent(undefined);
+      lookup(result.id);
+      update([]);
+      count({});
+      list(undefined);
+      show(undefined);
+      explain("");
+      target("");
+    }, op);
+  }
+  if (confirm)
+    return (
+      <Card>
+        <Label>
+          {confirm} · {confirm === "request" ? reason : detail!.id}
+        </Label>
+        <Label>
+          {name(confirm === "request" ? id : detail!.from)} →{" "}
+          {name(confirm === "request" ? to : detail!.to)}
+        </Label>
+        {(confirm === "request" ? lines : detail!.lines).map((l) => (
+          <Label key={l.sku}>
+            {l.sku} ·{" "}
+            {confirm === "receive"
+              ? "Accept " +
+                (counts[l.sku]?.quantity ?? 0) +
+                " · damaged " +
+                (counts[l.sku]?.damaged ?? 0)
+              : l.quantity}
+          </Label>
+        ))}
+        <Label>
+          Availability is checked at dispatch. A request reserves no stock.
+        </Label>
+        <Button label={"Confirm " + confirm} disabled={busy} onPress={submit} />
+        <Button
+          secondary
+          label={t("cancel")}
+          disabled={busy}
+          onPress={() => review(undefined)}
+        />
+      </Card>
+    );
+  return (
+    <View style={{ gap: 12 }}>
+      {notice && <Label>{notice}</Label>}
+      {uncertain && (
+        <Label>
+          Outcome unknown. Check the ledger before another action. Operation{" "}
+          {uncertain}
+        </Label>
+      )}
+      <Card>
+        <Field
+          label="Item, SKU or barcode"
+          value={query}
+          change={(v) => {
+            search(v);
+            list(undefined);
+            show(undefined);
+          }}
+        />
+        <Button
+          label={"Search stock at " + source.name}
+          disabled={busy || !query.trim()}
+          onPress={() => find()}
+        />
+        {items?.truncated && (
+          <Label>First 50 matches. Refine the search.</Label>
+        )}
+        {items?.items.length === 0 && <Label>No matching items</Label>}
+        {items?.items.map((i) => (
+          <View key={i.itemId} style={{ gap: 8 }}>
+            <Label>
+              {i.name} · {i.sku} · {i.barcode ?? "—"}
+            </Label>
+            <Label>
+              On hand {i.onHand ?? "—"} {i.unit} · incoming {i.incoming ?? "—"}{" "}
+              · threshold {i.threshold ?? "—"}
+            </Label>
+            {i.threshold != null &&
+              i.onHand != null &&
+              i.onHand <= i.threshold && <Label>{t("lowStock")}</Label>}
+            {i.unitCostMinor != null && (
+              <Label>
+                Unit cost{" "}
+                {formatMoney(
+                  i.unitCostMinor,
+                  source.currency,
+                  source.precision,
+                )}
+              </Label>
+            )}
+            <Label>{i.observedAt}</Label>
+            <Button
+              secondary
+              disabled={busy}
+              label={"Movements · " + i.sku}
+              onPress={() => changes(i.itemId)}
+            />
+            {item === i.itemId && history && (
+              <>
+                {!history.movements.length && <Label>No movements</Label>}
+                {history.movements.map((m) => (
+                  <Label key={m.id}>
+                    {m.at} · {m.reference} · {m.before} → {m.after} ({m.delta})
+                  </Label>
+                ))}
+                {history.nextCursor && (
+                  <Button
+                    secondary
+                    disabled={busy}
+                    label="Next movements"
+                    onPress={() => changes(item, history.nextCursor!)}
+                  />
+                )}
+              </>
+            )}
+            {create && !uncertain && (
+              <Button
+                secondary
+                label={"Add " + i.sku + " to request"}
+                disabled={
+                  busy ||
+                  items.items.filter(
+                    (x) =>
+                      x.sku === i.sku ||
+                      (!!x.barcode && x.barcode === i.barcode),
+                  ).length !== 1 ||
+                  lines.some((l) => l.sku === i.sku)
+                }
+                onPress={() => update([...lines, { sku: i.sku, quantity: 1 }])}
+              />
+            )}
+          </View>
+        ))}
+        {items?.nextCursor && (
+          <Button
+            secondary
+            label={t("next")}
+            disabled={busy}
+            onPress={() => find(items.nextCursor!)}
+          />
+        )}
+      </Card>
+      {create && !!lines.length && !uncertain && (
+        <Card>
+          <Label>From {name(id)}</Label>
+          {eligible.map((d) => (
+            <Button
+              key={d.branchId}
+              label={"To " + name(d.branchId)}
+              secondary={to !== d.branchId}
+              onPress={() => target(d.branchId)}
+            />
+          ))}
+          {lines.map((l) => (
+            <View key={l.sku}>
+              <Field
+                numeric
+                label={l.sku + " · units"}
+                value={String(l.quantity || "")}
+                change={(v) =>
+                  update(
+                    lines.map((x) =>
+                      x === l ? { ...l, quantity: Number(v) } : x,
+                    ),
+                  )
+                }
+              />
+              <Button
+                secondary
+                label={"Remove " + l.sku}
+                onPress={() => update(lines.filter((x) => x !== l))}
+              />
+            </View>
+          ))}
+          <Field label="Reason" value={reason} change={explain} />
+          <Button
+            label="Review request"
+            disabled={
+              busy ||
+              !to ||
+              !reason.trim() ||
+              lines.some(
+                (l) => !Number.isSafeInteger(l.quantity) || l.quantity < 1,
+              )
+            }
+            onPress={() => review("request")}
+          />
+        </Card>
+      )}
+      {transfers && (
+        <Card>
+          <Button
+            secondary
+            label="Recent transfers"
+            disabled={busy}
+            onPress={() =>
+              void run(async () => setRecent(await api.recent(data, id)))
+            }
+          />
+          {recent?.map((r) => (
+            <Button
+              key={r.id}
+              label={r.id + " · " + r.status}
+              secondary
+              disabled={busy}
+              onPress={() => {
+                lookup(r.id);
+                read(r.id);
+              }}
+            />
+          ))}
+          {recent?.length === 0 && <Label>No recent transfers here</Label>}
+          {uncertain && (
+            <Button
+              label="Check operation"
+              disabled={busy}
+              onPress={() =>
+                void run(async () => {
+                  const value = await api.lookup(data, uncertain);
+                  if (![value.from, value.to].includes(id)) throw Error();
+                  display(value);
+                  lookup(value.id);
+                  hold("");
+                  count({});
+                  update([]);
+                  list(undefined);
+                  show(undefined);
+                  setRecent(undefined);
+                })
+              }
+            />
+          )}
+          <Field
+            label="Transfer reference"
+            value={ref}
+            change={(v) => {
+              lookup(v);
+              display(undefined);
+            }}
+          />
+          <Button
+            disabled={busy || !ref.trim()}
+            label="Check transfer"
+            onPress={() => read()}
+          />
+          {detail && (
+            <>
+              <Label>
+                {detail.id} · {detail.status} · v{detail.version}
+              </Label>
+              <Label>
+                {name(detail.from)} → {name(detail.to)}
+              </Label>
+              {detail.lines.map((l) => (
+                <View key={l.sku}>
+                  <Label>
+                    {l.sku} · requested {l.quantity} · accepted {l.received} ·
+                    damaged {l.damaged} · outstanding{" "}
+                    {l.quantity - l.received - l.damaged}
+                  </Label>
+                  {detail.actions.includes("receive") &&
+                    !uncertain &&
+                    (["quantity", "damaged"] as const).map((k) => (
+                      <Field
+                        key={k}
+                        numeric
+                        label={
+                          l.sku +
+                          (k === "quantity" ? " · accept" : " · damaged")
+                        }
+                        value={String(counts[l.sku]?.[k] || "")}
+                        change={(v) =>
+                          count({
+                            ...counts,
+                            [l.sku]: {
+                              quantity: counts[l.sku]?.quantity ?? 0,
+                              damaged: counts[l.sku]?.damaged ?? 0,
+                              [k]: Number(v),
+                            },
+                          })
+                        }
+                      />
+                    ))}
+                </View>
+              ))}
+              {!uncertain &&
+                detail.actions.map((step) => (
+                  <Button
+                    key={step}
+                    disabled={busy}
+                    label={"Review " + step}
+                    onPress={() => {
+                      try {
+                        operation(detail, step, randomUUID(), counts);
+                        review(step);
+                      } catch {
+                        say(
+                          "Enter whole units within the outstanding balance.",
+                        );
+                      }
+                    }}
+                  />
+                ))}
+            </>
+          )}
+        </Card>
+      )}
+    </View>
+  );
+}

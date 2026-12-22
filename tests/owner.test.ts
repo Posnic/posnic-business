@@ -1,0 +1,200 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import fixture from "./owner-v1.json";
+import { type BusinessContext } from "../src/domain/contracts";
+import {
+  validateSummary,
+  totals,
+  operation,
+  transfer,
+  permits,
+  endpoints,
+  movements,
+} from "../src/domain/owner";
+import { ownerClient } from "../src/services/owner";
+import { ConnectionError } from "../src/services/businessConnection";
+const context: BusinessContext = {
+  businessId: "qa",
+  businessName: "QA",
+  accountId: "owner",
+  capabilities: ["overview.read", "tenders.read", "stock.read"],
+  branches: fixture.rows.map((r) => ({
+    id: r.branchId,
+    name: r.name,
+    timezone: r.zone,
+    currency: r.currency,
+    currencyDigits: r.precision,
+  })),
+};
+const data = validateSummary(fixture, context);
+test("shared day balances and separated access", () => {
+  assert.equal(totals(data.rows)[0]?.net, 14000);
+  assert.equal(
+    totals(data.rows.filter((r) => r.companyId === "A"))[0]?.net,
+    11000,
+  );
+  assert.equal(data.rows[0]?.cashVarianceMinor, -300);
+  assert.equal(
+    validateSummary(fixture, { ...context, capabilities: ["overview.read"] })
+      .rows[0]?.cashVarianceMinor,
+    undefined,
+  );
+  assert.throws(() =>
+    validateSummary(fixture, {
+      ...context,
+      branches: context.branches.slice(1),
+    }),
+  );
+  assert.throws(() => validateSummary({ ...fixture, version: 2 }, context));
+  assert.throws(() =>
+    validateSummary(
+      { ...fixture, rows: [...fixture.rows, fixture.rows[0]] },
+      context,
+    ),
+  );
+  assert.equal(
+    totals(data.rows.map((r, i) => (i ? r : { ...r, currency: "EUR" }))).length,
+    2,
+  );
+  for (const coverage of ["missing", "stale", "partial"] as const)
+    assert.equal(
+      totals(data.rows.map((r, i) => (i ? r : { ...r, coverage })))[0]?.net,
+      null,
+    );
+  assert.throws(() => endpoints(data, "north", "central"));
+  assert.throws(() => endpoints(data, "north", "north"));
+  assert.equal(permits(data, "north", "south", "receive"), false);
+});
+const detail = transfer.parse({
+  id: "shipment",
+  version: 3,
+  from: "north",
+  to: "south",
+  status: "transit",
+  actions: ["receive"],
+  timeline: [],
+  lines: [
+    {
+      sku: "X",
+      unit: "each",
+      variantId: null,
+      sourceItem: "a",
+      destinationItem: "b",
+      quantity: 6,
+      received: 0,
+      damaged: 0,
+    },
+  ],
+});
+test("counted units, quarantine, over-receipt and forbidden actions", () => {
+  const op = randomUUID();
+  assert.deepEqual(
+    operation(detail, "receive", op, { X: { quantity: 4, damaged: 1 } }),
+    {
+      operationId: op,
+      version: 3,
+      lines: [{ sku: "X", quantity: 4, damaged: 1 }],
+    },
+  );
+  for (const quantity of [-1, 0, 0.5, 7])
+    assert.throws(() =>
+      operation(detail, "receive", op, { X: { quantity, damaged: 0 } }),
+    );
+  assert.throws(() => operation(detail, "dispatch", op, {}));
+  assert.throws(() =>
+    movements.parse({
+      movements: [
+        {
+          id: "1",
+          before: 3,
+          after: 9,
+          delta: 4,
+          at: new Date().toISOString(),
+          reference: "x",
+        },
+      ],
+    }),
+  );
+});
+const credential = {
+  origin: "https://qa.example.org",
+  token: "pb1_" + "q".repeat(43),
+  expiresAt: "2099-01-01T00:00:00.000Z",
+};
+test("lost response checks operation once without posting again", async () => {
+  const now = Date.now(),
+    at = (d: number) => new Date(now + d).toISOString();
+  const current = validateSummary(
+    {
+      ...fixture,
+      rows: fixture.rows.map((r) => ({
+        ...r,
+        observedAt: at(-1000),
+        start: at(-10000),
+        end: at(10000),
+        actions: ["stock", "summary", "transfers", "receive"],
+      })),
+    },
+    context,
+  );
+  const calls: string[] = [],
+    op = randomUUID();
+  const api = ownerClient(credential, context, {
+    fetcher: async (url, opts) => {
+      calls.push(String(url).split("/owner/v1")[1]!);
+      if (opts?.method === "POST") {
+        assert.equal(JSON.parse(opts.body as string).operationId, op);
+        throw Error("lost");
+      }
+      return Response.json({
+        ...detail,
+        version: 4,
+        lines: [{ ...detail.lines[0], received: 4 }],
+      });
+    },
+  });
+  await assert.rejects(
+    api.act(current, detail, "receive", op, { X: { quantity: 4, damaged: 0 } }),
+    ConnectionError,
+  );
+  const actual = await api.lookup(current, op);
+  assert.equal(actual.lines[0]?.received, 4);
+  assert.throws(() =>
+    operation(actual, "receive", randomUUID(), {
+      X: { quantity: 3, damaged: 0 },
+    }),
+  );
+  current.rows[1]!.actions = ["summary", "stock", "transfers"];
+  await assert.rejects(
+    api.act(current, actual, "receive", randomUUID(), {
+      X: { quantity: 2, damaged: 0 },
+    }),
+  );
+  assert.deepEqual(calls, ["/transfers/shipment/receive", "/operations/" + op]);
+});
+test("no owner route without opt-in and no website bearer", async () => {
+  let calls = 0;
+  for (const origin of [credential.origin, "https://www.posnic.com"]) {
+    const api = ownerClient({ ...credential, origin }, context, {
+      fetcher: async (url, opts) => {
+        calls++;
+        assert.equal(
+          String(url),
+          credential.origin + "/api/business/v1/discovery?owner=1",
+        );
+        assert.equal(new Headers(opts?.headers).has("Authorization"), false);
+        return Response.json({
+          product: "posnic-business",
+          apiVersion: 1,
+          issuer: origin,
+          authorization: "business-pkce-v1",
+          audience: "posnic-business",
+          reporting: "bounded-summary-v2",
+        });
+      },
+    });
+    await assert.rejects(api.summary(), ConnectionError);
+  }
+  assert.equal(calls, 1);
+});

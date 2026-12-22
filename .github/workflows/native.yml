@@ -7,6 +7,10 @@ on:
         type: choice
         options: [android, ios]
         default: android
+      owner_pilot:
+        description: Enable isolated Android owner checks
+        type: boolean
+        default: false
       ios_build_number:
         description: Unique TestFlight build number
         type: string
@@ -43,6 +47,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
+    env:
+      EXPO_PUBLIC_OWNER_PILOT: ${{ inputs.owner_pilot && '1' || '0' }}
     if: inputs.publish_build_run == '' && inputs.platform != 'ios' && inputs.test_build_run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 45

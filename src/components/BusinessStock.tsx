@@ -1,3 +1,5 @@
+import { Field } from "./OwnerPanel";
+import { ownerPilot } from "../services/owner";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Text, View, useColorScheme } from "react-native";
 import { type Credential } from "../services/sessionVault";
@@ -156,6 +158,11 @@ export function BusinessStock({
     allowed && data?.identity === identity && Date.now() < data.expiresAt
       ? data.value
       : null;
+  const [filter, change] = useState("");
+  const matches =
+    visible?.lowItems.filter((item) =>
+      item.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
+    ) ?? [];
   const number = (value: number) =>
     new Intl.NumberFormat(getFormatLocale()).format(value);
   return (
@@ -229,11 +236,24 @@ export function BusinessStock({
             <>
               <Text style={text}>
                 {t("stockListLimit", {
-                  shown: number(Math.min(limit, visible.lowItems.length)),
+                  shown: number(Math.min(limit, matches.length)),
                   total: number(visible.lowItemCount),
                 })}
               </Text>
-              {visible.lowItems.slice(0, limit).map((item) => (
+              {ownerPilot && (
+                <Field
+                  label="Filter listed low-stock items by name"
+                  value={filter}
+                  change={(v) => {
+                    change(v);
+                    setLimit(20);
+                  }}
+                />
+              )}
+              {filter && !matches.length && (
+                <Text style={text}>No matches in this list</Text>
+              )}
+              {matches.slice(0, limit).map((item) => (
                 <Card key={item.itemId}>
                   <Text
                     accessibilityRole="header"
@@ -264,7 +284,7 @@ export function BusinessStock({
                   )}
                 </Card>
               ))}
-              {limit < visible.lowItems.length && (
+              {limit < matches.length && (
                 <Button
                   secondary
                   label={t("loadMore")}

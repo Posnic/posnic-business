@@ -1,3 +1,4 @@
+import { ownerPilot } from "../services/owner";
 import { useLocale } from "../i18n/useLocale";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Text, View, StyleSheet, useColorScheme } from "react-native";
@@ -38,6 +39,7 @@ export function LiveOverview({
   onRefreshBinding: (binding: RefreshBinding) => void;
 }) {
   useLocale();
+  const [expanded, expand] = useState(false);
   const [snapshot, setSnapshot] = useState<OverviewSnapshot | null>(null);
   const [, tick] = useState(0);
   const [busy, setBusy] = useState(false),
@@ -262,32 +264,43 @@ export function LiveOverview({
             </Text>
             <Text style={[styles.text, ink]}>{t("summaryCompleteness")}</Text>
           </Card>
-          <Card>
-            <Text accessibilityRole="header" style={[styles.label, ink]}>
-              {t("salesBreakdown")}
-            </Text>
-            <View style={styles.row}>
-              <Text style={[styles.text, ink]}>{t("billedSales")}</Text>
-              <Text selectable style={[styles.label, ink]}>
-                {money(summary.billedSalesMinor)}
+          {ownerPilot && (
+            <Button
+              secondary
+              label={t("salesBreakdown")}
+              description={t("issuedBills") + " · " + summary.completedSales}
+              expanded={expanded}
+              onPress={() => expand(!expanded)}
+            />
+          )}
+          {(!ownerPilot || expanded) && (
+            <Card>
+              <Text accessibilityRole="header" style={[styles.label, ink]}>
+                {t("salesBreakdown")}
               </Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={[styles.text, ink]}>{t("returnsOnDay")}</Text>
-              <Text selectable style={[styles.label, ink]}>
-                {money(summary.refundsMinor)}
-              </Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={[styles.text, ink]}>{t("issuedBills")}</Text>
-              <Text selectable style={[styles.label, ink]}>
-                {new Intl.NumberFormat(getFormatLocale()).format(
-                  summary.completedSales,
-                )}
-              </Text>
-            </View>
-            <Text style={[styles.text, ink]}>{t("salesDefinition")}</Text>
-          </Card>
+              <View style={styles.row}>
+                <Text style={[styles.text, ink]}>{t("billedSales")}</Text>
+                <Text selectable style={[styles.label, ink]}>
+                  {money(summary.billedSalesMinor)}
+                </Text>
+              </View>
+              <View style={styles.row}>
+                <Text style={[styles.text, ink]}>{t("returnsOnDay")}</Text>
+                <Text selectable style={[styles.label, ink]}>
+                  {money(summary.refundsMinor)}
+                </Text>
+              </View>
+              <View style={styles.row}>
+                <Text style={[styles.text, ink]}>{t("issuedBills")}</Text>
+                <Text selectable style={[styles.label, ink]}>
+                  {new Intl.NumberFormat(getFormatLocale()).format(
+                    summary.completedSales,
+                  )}
+                </Text>
+              </View>
+              <Text style={[styles.text, ink]}>{t("salesDefinition")}</Text>
+            </Card>
+          )}
         </>
       ) : (
         <Card>

@@ -37,6 +37,7 @@ export class ConnectionError extends Error {
 // another server, introduce selling permissions, or select arbitrary URLs.
 const discoverySchema = z
   .object({
+    owner: z.literal("owner-v1").optional(),
     product: z.literal("posnic-business"),
     apiVersion: z.literal(1),
     issuer: z.string(),
@@ -167,6 +168,7 @@ export async function readJson(
 export async function discoverBusinessServer(
   address: string,
   options: Options & {
+    owner?: boolean;
     items?: boolean;
     insights?: boolean;
     approvals?: boolean;
@@ -179,6 +181,7 @@ export async function discoverBusinessServer(
 ): Promise<Discovery> {
   const origin = communityOrigin(address);
   const query = new URLSearchParams();
+  if (options.owner) query.set("owner", "1");
   if (options.items) query.set("items", "1");
   if (options.wording) query.set("wording", "1");
   if (options.insights) query.set("insights", "1");

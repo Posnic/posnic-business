@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "capabilities": [
+    "summary"
+  ],
+  "rows": [
+    {
+      "companyId": "A",
+      "branchId": "north",
+      "name": "North",
+      "zone": "Europe/London",
+      "start": "2026-12-22T00:00:00Z",
+      "end": "2026-12-23T00:00:00Z",
+      "observedAt": "2026-12-22T18:00:00Z",
+      "coverage": "complete",
+      "currency": "GBP",
+      "precision": 2,
+      "netMinor": 7000,
+      "cashVarianceMinor": -300
+    },
+    {
+      "companyId": "A",
+      "branchId": "south",
+      "name": "South",
+      "zone": "Europe/London",
+      "start": "2026-12-22T00:00:00Z",
+      "end": "2026-12-23T00:00:00Z",
+      "observedAt": "2026-12-22T18:00:00Z",
+      "coverage": "complete",
+      "currency": "GBP",
+      "precision": 2,
+      "netMinor": 4000,
+      "cashVarianceMinor": null
+    },
+    {
+      "companyId": "B",
+      "branchId": "central",
+      "name": "Central",
+      "zone": "Europe/London",
+      "start": "2026-12-22T00:00:00Z",
+      "end": "2026-12-23T00:00:00Z",
+      "observedAt": "2026-12-22T18:00:00Z",
+      "coverage": "complete",
+      "currency": "GBP",
+      "precision": 2,
+      "netMinor": 3000,
+      "cashVarianceMinor": null
+    }
+  ]
+}
