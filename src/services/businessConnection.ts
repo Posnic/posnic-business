@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { validateInsights } from "../domain/businessInsights";
+import {
+  validCustomerOffset,
+  canReadCustomerSales,
+  validateInsights,
+} from "../domain/businessInsights";
 import { type ReportRange } from "../domain/reportPeriod";
 import { communityOrigin } from "../domain/server";
 import { validatePreparedOverview } from "../domain/preparedOverview";
@@ -50,6 +54,7 @@ const discoverySchema = z
     ]),
     wordingProfiles: z.literal("published-wording-v1").optional(),
     itemReporting: z.literal("bounded-items-v1").optional(),
+    customerReporting: z.literal("customer-sales-v1").optional(),
     insightReporting: z.literal("bounded-insights-v1").optional(),
     stockReporting: z.literal("bounded-stock-v1").optional(),
     approvalAlerts: z.literal("inbox-approval-v1").optional(),
@@ -174,6 +179,7 @@ export async function discoverBusinessServer(
     owner?: boolean;
     items?: boolean;
     insights?: boolean;
+    customers?: boolean;
     approvals?: boolean;
     registerSessions?: boolean;
     stock?: boolean;
@@ -188,6 +194,7 @@ export async function discoverBusinessServer(
   if (options.items) query.set("items", "1");
   if (options.wording) query.set("wording", "1");
   if (options.insights) query.set("insights", "1");
+  if (options.customers) query.set("customers", "1");
   if (options.approvals) query.set("approvals", "1");
   if (options.stock) query.set("stock", "1");
   if (options.stockAlerts) query.set("stockAlerts", "1");
@@ -225,7 +232,15 @@ export function createReportingClient(
       context: BusinessContext,
       branchId: string,
       range: ReportRange | null,
+      customerOffset?: number,
+      probeCustomers = false,
     ) {
+      const customers = customerOffset !== undefined;
+      if (
+        customers &&
+        (!canReadCustomerSales(context) || !validCustomerOffset(customerOffset))
+      )
+        throw new ConnectionError("accessChanged");
       if (
         !context.capabilities.includes("overview.read") ||
         !context.branches.some((b) => b.id === branchId)
@@ -234,21 +249,66 @@ export function createReportingClient(
       const discovery = await discoverBusinessServer(origin, {
         ...options,
         insights: true,
+        customers:
+          customers || (probeCustomers && canReadCustomerSales(context)),
       });
+      if (customers && discovery.customerReporting !== "customer-sales-v1")
+        throw new ConnectionError("unsupported");
       if (discovery.insightReporting !== "bounded-insights-v1")
         throw new ConnectionError("unsupported");
       const query = new URLSearchParams({
         branchId,
         ...(range ? range : { period: "all" }),
+        ...(customers
+          ? {
+              customers: "1",
+              ...(customerOffset
+                ? { customerOffset: String(customerOffset) }
+                : {}),
+            }
+          : {}),
       });
       const value = await readJson(
         origin,
         `/insights?${query}`,
         options,
         token,
-      );
+      ).catch(async (error: unknown) => {
+        if (
+          customers &&
+          error instanceof ConnectionError &&
+          error.problem === "accessChanged"
+        ) {
+          // A customer-only denial must not sign out an authorized sales reader.
+          // Confirm branch access before treating this as an optional report failure.
+          query.delete("customers");
+          query.delete("customerOffset");
+          const ordinary = await readJson(
+            origin,
+            `/insights?${query}`,
+            options,
+            token,
+          );
+          validateInsights(ordinary, context, branchId, range);
+          throw new ConnectionError("unsupported");
+        }
+        throw error;
+      });
       try {
-        return validateInsights(value, context, branchId, range);
+        const report = validateInsights(
+          value,
+          context,
+          branchId,
+          range,
+          customerOffset,
+        );
+        if (customers && !report.customers)
+          throw Error("Missing customer report");
+        return {
+          ...report,
+          customerAvailable:
+            discovery.customerReporting === "customer-sales-v1",
+        };
       } catch {
         throw new ConnectionError("invalidResponse");
       }

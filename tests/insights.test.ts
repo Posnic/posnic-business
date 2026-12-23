@@ -70,6 +70,81 @@ test("report contract binds the requested scope and reconciles hourly and tender
     refundsMinor: 0,
     salesAfterReturnsMinor: 100,
   };
+
+  const manager: BusinessContext = {
+    ...context,
+    capabilities: ["overview.read", "items.read", "reporting.manage"],
+  };
+  const buyer = {
+    ...table,
+    id: "a".repeat(24),
+    name: "Market",
+    itemCount: 1,
+    items: [
+      {
+        itemId: "tea",
+        name: "Tea",
+        billedSalesMinor: 100,
+        refundsMinor: 0,
+        salesAfterReturnsMinor: 100,
+        quantities: [{ unit: "box", soldMilli: 1000, returnedMilli: 0 }],
+      },
+    ],
+  };
+  const customers = { customerCount: 1, rows: [buyer], walkIn: null };
+  const customerReport = { ...value, payments: null, customers };
+  assert.equal(
+    validateInsights(customerReport, manager, "c", range, 0).customers?.rows[0]
+      ?.items[0]?.name,
+    "Tea",
+  );
+  assert.throws(() => validateInsights(customerReport, manager, "c", range));
+  for (const permission of manager.capabilities)
+    assert.throws(() =>
+      validateInsights(
+        customerReport,
+        {
+          ...manager,
+          capabilities: manager.capabilities.filter((p) => p !== permission),
+        },
+        "c",
+        range,
+        0,
+      ),
+    );
+  for (const bad of [
+    { ...customers, rows: [{ ...buyer, bills: 2 }] },
+    { ...customers, rows: [{ ...buyer, phone: "unexpected" }] },
+    {
+      ...customers,
+      rows: [{ ...buyer, items: [{ ...buyer.items[0], refundsMinor: 10 }] }],
+    },
+    { ...customers, rows: [buyer, buyer], customerCount: 2 },
+    { ...customers, walkIn: buyer },
+    { ...customers, customerCount: 21 },
+  ])
+    assert.throws(() =>
+      validateInsights(
+        { ...customerReport, customers: bad },
+        manager,
+        "c",
+        range,
+        0,
+      ),
+    );
+  assert.equal(
+    validateInsights(
+      { ...customerReport, customers: { ...customers, customerCount: 21 } },
+      manager,
+      "c",
+      range,
+      20,
+    ).customers?.rows.length,
+    1,
+  );
+  assert.throws(() =>
+    validateInsights(customerReport, manager, "c", range, -20),
+  );
   const restaurant = {
     basis: "recorded-bill-table",
     tableCount: 1,

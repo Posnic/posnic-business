@@ -298,6 +298,20 @@ function Today() {
       <Heading>{model.context.businessName}</Heading>
       <Scope />
       {ownerPilot &&
+        model.context.capabilities.includes("overview.read") &&
+        model.context.branches.length > 0 && (
+          <Button
+            secondary
+            label="Sales reports"
+            onPress={() =>
+              navigation.navigate("Home", {
+                screen: "Insights",
+                params: { period: "today" },
+              })
+            }
+          />
+        )}
+      {ownerPilot &&
         focused &&
         model.context.capabilities.includes("overview.read") &&
         model.context.branches.length > 0 && (
@@ -387,11 +401,15 @@ function Insights() {
     [refresh, setRefresh] = useState<RefreshBinding>(null);
   return (
     <Page top refresh={refresh}>
-      <Heading>{t("insights")}</Heading>
+      <Heading>{ownerPilot ? "Sales reports" : t("insights")}</Heading>
       <Scope />
       {focused && (
         <BusinessInsights
-          key={`${model.generation}:${route.params?.period}`}
+          key={JSON.stringify([
+            model.generation,
+            model.branch,
+            route.params?.period,
+          ])}
           initialPeriod={route.params?.period}
           credential={model.credential}
           context={model.context}

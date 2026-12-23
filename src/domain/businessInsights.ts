@@ -20,6 +20,42 @@ const item = z.object({
     )
     .max(16),
 });
+
+const customerRow = z
+  .object({
+    id: z.string().min(1).max(128),
+    name: z.string().trim().min(1).max(300),
+    bills: positive,
+    billedSalesMinor: positive,
+    refundsMinor: positive,
+    salesAfterReturnsMinor: amount,
+    items: z.array(item).max(20),
+    itemCount: positive,
+  })
+  .strict();
+const customers = z
+  .object({
+    customerCount: positive,
+    rows: z.array(customerRow).max(20),
+    walkIn: customerRow.nullable(),
+  })
+  .strict();
+export type CustomerSales = z.infer<typeof customers>;
+export function validCustomerOffset(offset: number) {
+  return (
+    Number.isSafeInteger(offset) &&
+    offset >= 0 &&
+    offset <= 9980 &&
+    offset % 20 === 0
+  );
+}
+export function canReadCustomerSales(context: BusinessContext) {
+  return (
+    context.capabilities.includes("overview.read") &&
+    context.capabilities.includes("items.read") &&
+    context.capabilities.includes("reporting.manage")
+  );
+}
 const table = z.object({
   id: z.string().max(254),
   name: z.string().max(100),
@@ -51,6 +87,7 @@ export const insightsSchema = z.object({
         .max(16),
     })
     .nullable(),
+  customers: customers.nullish(),
   staff: z
     .array(
       z.object({
@@ -112,6 +149,7 @@ export function validateInsights(
   context: BusinessContext,
   branchId: string,
   range: ReportRange | null,
+  customerOffset?: number,
 ) {
   const value = insightsSchema.parse(input),
     branch = context.branches.find((b) => b.id === branchId);
@@ -144,6 +182,65 @@ export function validateInsights(
   )
     throw Error("Unexpected report permission");
   const sum = (rows: number[]) => rows.reduce((a, b) => a + BigInt(b), 0n);
+
+  if (value.customers) {
+    if (
+      customerOffset === undefined ||
+      !canReadCustomerSales(context) ||
+      !validCustomerOffset(customerOffset)
+    )
+      throw Error("Unexpected customer report");
+    const { customerCount, rows, walkIn } = value.customers;
+    if (
+      (customerOffset > 0 && customerOffset >= customerCount) ||
+      rows.length !==
+        Math.min(20, Math.max(0, customerCount - customerOffset)) ||
+      new Set(rows.map((r) => r.id)).size !== rows.length ||
+      rows.some(
+        (r) =>
+          !/^[a-f0-9]{24}$/.test(r.id) || /@|(?:\d[\s()+.-]*){7}/.test(r.name),
+      ) ||
+      (walkIn && walkIn.id !== "walk-in")
+    )
+      throw Error("Invalid customer page");
+    const included = walkIn ? [...rows, walkIn] : rows;
+    for (const row of included) {
+      if (
+        row.salesAfterReturnsMinor !==
+          row.billedSalesMinor - row.refundsMinor ||
+        row.items.length !== Math.min(20, row.itemCount) ||
+        new Set(row.items.map((i) => i.itemId)).size !== row.items.length ||
+        row.items.some(
+          (i) =>
+            !i.itemId ||
+            i.salesAfterReturnsMinor !== i.billedSalesMinor - i.refundsMinor,
+        )
+      )
+        throw Error("Invalid customer breakdown");
+      for (const field of ["billedSalesMinor", "refundsMinor"] as const) {
+        const total = sum(row.items.map((i) => i[field]));
+        if (
+          total > BigInt(row[field]) ||
+          (row.itemCount <= 20 && total !== BigInt(row[field]))
+        )
+          throw Error("Invalid customer item totals");
+      }
+    }
+    for (const field of [
+      "bills",
+      "billedSalesMinor",
+      "refundsMinor",
+    ] as const) {
+      const total = sum(included.map((r) => r[field]));
+      if (
+        total > BigInt(value[field]) ||
+        (customerOffset === 0 &&
+          customerCount <= 20 &&
+          total !== BigInt(value[field]))
+      )
+        throw Error("Invalid customer totals");
+    }
+  }
   if (value.restaurant) {
     for (const ranking of [
       value.restaurant.bySales,

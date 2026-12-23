@@ -27,7 +27,11 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
       },
     ],
   };
+  const pilot = process.env.EXPO_PUBLIC_OWNER_PILOT === "1";
   const requests: string[] = [];
+  let customerEnabled = true;
+  let denial = 0;
+  const customerRequests: string[] = [];
   await context.route(origin + "/api/business/v1/**", async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname;
@@ -41,6 +45,9 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
         audience: "posnic-business",
         reporting: "bounded-summary-v2",
         insightReporting: "bounded-insights-v1",
+        ...(customerEnabled && url.searchParams.has("customers")
+          ? { customerReporting: "customer-sales-v1" }
+          : {}),
       };
     else if (path.endsWith("/requests"))
       result = {
@@ -64,7 +71,14 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
       };
     else if (path.endsWith("/context")) result = account;
     else if (path.endsWith("/insights")) {
-      requests.push(url.search);
+      if (url.searchParams.has("customers")) {
+        customerRequests.push(url.search);
+        if (denial)
+          return route.fulfill({
+            status: denial,
+            json: { error: "unavailable" },
+          });
+      } else requests.push(url.search);
       const from = url.searchParams.get("from") || "2026-01-01",
         to = url.searchParams.get("to") || "2026-10-14";
       const billed = from === to ? 50000 : 210000;
@@ -133,6 +147,57 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
             },
           ],
         },
+        ...(url.searchParams.get("customers") === "1"
+          ? {
+              customers: {
+                customerCount: 1,
+                rows: [
+                  {
+                    id: "a".repeat(24),
+                    name: "River Market",
+                    bills: 3,
+                    billedSalesMinor: billed - 5000,
+                    refundsMinor: 0,
+                    salesAfterReturnsMinor: billed - 5000,
+                    itemCount: 1,
+                    items: [
+                      {
+                        itemId: "tea",
+                        name: "Green tea",
+                        billedSalesMinor: billed - 5000,
+                        refundsMinor: 0,
+                        salesAfterReturnsMinor: billed - 5000,
+                        quantities: [
+                          { unit: "kg", soldMilli: 2500, returnedMilli: 0 },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+                walkIn: {
+                  id: "walk-in",
+                  name: "Walk-in",
+                  bills: 1,
+                  billedSalesMinor: 5000,
+                  refundsMinor: 0,
+                  salesAfterReturnsMinor: 5000,
+                  itemCount: 1,
+                  items: [
+                    {
+                      itemId: "fish",
+                      name: "Fish",
+                      billedSalesMinor: 5000,
+                      refundsMinor: 0,
+                      salesAfterReturnsMinor: 5000,
+                      quantities: [
+                        { unit: "plate", soldMilli: 1000, returnedMilli: 0 },
+                      ],
+                    },
+                  ],
+                },
+              },
+            }
+          : {}),
         restaurant:
           from === to
             ? null
@@ -211,7 +276,11 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   await expect(page.getByRole("heading", { name: "Insight Test" })).toBeVisible(
     { timeout: 15000 },
   );
-  await page.getByRole("tab", { name: "Insights", exact: true }).click();
+  if (pilot)
+    await page
+      .getByRole("button", { name: "Sales reports", exact: true })
+      .click();
+  else await page.getByRole("tab", { name: "Insights", exact: true }).click();
   const report = page.getByTestId("business-insights");
   await expect(report.getByRole("button", { name: /Fish/ })).toBeVisible();
   await expect(
@@ -282,6 +351,70 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     ).toBeVisible();
     await report.getByRole("button", { name: "Back to overview" }).click();
   }
+  const customers = report.getByRole("button", {
+    name: "Sales by customer",
+    exact: true,
+  });
+  expect(customerRequests).toHaveLength(0);
+  if (pilot) {
+    const find = report.getByRole("textbox", { name: "Find a ranked item" });
+    await find.fill("nothing");
+    await expect(
+      report.getByText("No matching items in this ranking."),
+    ).toBeVisible();
+    await find.fill("FISH");
+    await report.getByRole("button", { name: /Fish/ }).click();
+    await expect(report.getByText("Quantity returned")).toBeVisible();
+    await report.getByRole("button", { name: "Back to overview" }).click();
+    await customers.click();
+    await expect(
+      report.getByRole("button", { name: /Walk-in sales/ }),
+    ).toBeVisible();
+    const search = report.getByRole("textbox", { name: /Search customers/ });
+    await search.fill("tea");
+    await expect(
+      report.getByRole("button", { name: /Walk-in sales/ }),
+    ).toHaveCount(0);
+    await report.getByRole("button", { name: /River Market.*450/ }).click();
+    await expect(report.getByText(/Green tea.*450/)).toBeVisible();
+    await expect(report.getByText(/Sold 2.5 kg/)).toBeVisible();
+    expect(customerRequests).toHaveLength(1);
+    expect(customerRequests[0]).toContain("customers=1");
+    expect(customerRequests[0]).not.toMatch(/tea|River/);
+    await report
+      .getByRole("heading", { name: "River Market" })
+      .scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("customer.png") });
+    await report.getByRole("button", { name: "Back to customers" }).click();
+    await expect(search).toHaveValue("tea");
+    for (denial of [403, 404, 503]) {
+      await report
+        .getByRole("button", { name: "Refresh", exact: true })
+        .click();
+      await expect(report.getByRole("alert")).toContainText(
+        "Customer sales are unavailable",
+      );
+      await expect(report.getByText(/River Market/)).toHaveCount(0);
+      await report.getByRole("button", { name: "Back to sales" }).click();
+      await expect(customers).toBeVisible();
+      denial = 0;
+      await customers.click();
+      await expect(
+        report.getByRole("button", { name: /River Market/ }),
+      ).toBeVisible();
+    }
+    customerEnabled = false;
+    await report
+      .getByRole("button", { name: "Yesterday", exact: true })
+      .click();
+    await expect(report.getByRole("alert")).toContainText(
+      "Customer sales are unavailable",
+    );
+    await expect(report.getByText(/River Market/)).toHaveCount(0);
+    expect(customerRequests).toHaveLength(7);
+    await report.getByRole("button", { name: "Back to sales" }).click();
+    await expect(report.getByRole("button", { name: /Fish/ })).toBeVisible();
+  } else await expect(customers).toHaveCount(0);
   await page.getByRole("tab", { name: "Inbox", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Approvals", exact: true }),

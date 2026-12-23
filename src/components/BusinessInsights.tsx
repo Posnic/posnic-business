@@ -28,6 +28,9 @@ import { useLocale } from "../i18n/useLocale";
 import { Button, Card } from "./ui";
 import { type RefreshBinding } from "./LiveOverview";
 import { BusinessTrends } from "./BusinessTrends";
+import { CustomerSalesReport } from "./CustomerSalesReport";
+import { canReadCustomerSales } from "../domain/businessInsights";
+import { ownerPilot } from "../services/owner";
 import { BusinessItems } from "./BusinessItems";
 
 const periods: [ReportPeriod, string][] = [
@@ -70,7 +73,7 @@ export function BusinessInsights({
     [validation, setValidation] = useState("");
   const [data, setData] = useState<{
       key: string;
-      value: Report;
+      value: Report & { customerAvailable: boolean };
       expires: number;
     } | null>(null),
     [busy, setBusy] = useState(false),
@@ -79,16 +82,21 @@ export function BusinessInsights({
     [tableRanking, setTableRanking] = useState<"sales" | "bills">("sales"),
     [ranking, setRanking] = useState<"sales" | "quantity">("sales"),
     [unit, setUnit] = useState("");
+  const [itemQuery, setItemQuery] = useState("");
+  const [offset, showCustomers] = useState<number | undefined>();
+  const customerAllowed = ownerPilot && canReadCustomerSales(context);
+  const customerOffset = customerAllowed ? offset : undefined;
   const [clock, setClock] = useState(Date.now());
   useEffect(() => {
-    if (!detail && !picker) return;
+    if (!detail && !picker && customerOffset === undefined) return;
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
       if (picker) setPicker(false);
+      else if (customerOffset !== undefined) showCustomers(undefined);
       else setDetail(null);
       return true;
     });
     return () => listener.remove();
-  }, [detail, picker]);
+  }, [detail, picker, customerOffset]);
   const day = selected ? branchDay(selected.timezone, new Date(clock)) : "";
   const range = selected
     ? reportRange(period, selected.timezone, custom, new Date(clock))
@@ -100,6 +108,8 @@ export function BusinessInsights({
     selected?.id,
     range,
     day,
+    customerOffset,
+    credential.expiresAt,
   ]);
   const controller = useRef<AbortController | null>(null),
     generation = useRef(0),
@@ -111,6 +121,7 @@ export function BusinessInsights({
     controller.current = request;
     const run = ++generation.current;
     setData(null);
+    setItemQuery("");
     setLegacy(false);
     setError("");
     setDetail(null);
@@ -124,7 +135,7 @@ export function BusinessInsights({
         credential.origin,
         credential.token,
         { fetcher: businessFetch, signal: request.signal },
-      ).insights(context, selected.id, range);
+      ).insights(context, selected.id, range, customerOffset, customerAllowed);
       if (run === generation.current)
         setData({
           key,
@@ -141,6 +152,8 @@ export function BusinessInsights({
         ["accessChanged", "signInRequired"].includes(e.problem)
       )
         lost.current();
+      else if (customerOffset !== undefined)
+        setError("Customer sales are unavailable for this period or server.");
       else if (e instanceof ConnectionError && e.problem === "unsupported")
         setLegacy(true);
       else
@@ -168,10 +181,28 @@ export function BusinessInsights({
     const timer = setInterval(() => setClock(Date.now()), 15000);
     return () => clearInterval(timer);
   }, []);
-  const value = data?.key === key && data.expires > clock ? data.value : null;
+  useEffect(() => {
+    if (!data) return;
+    const timer = setTimeout(
+      () => setData(null),
+      Math.max(0, data.expires - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [data]);
+  const value =
+    data?.key === key && data.expires > Date.now() ? data.value : null;
   const quantityGroup =
     value?.items?.byQuantity.find((g) => g.unit === unit) ??
     value?.items?.byQuantity[0];
+  const rankedItems =
+    ranking === "sales" ? value?.items?.bySales : quantityGroup?.items;
+  const visibleItems = ownerPilot
+    ? rankedItems?.filter((i) =>
+        i.name
+          .toLocaleLowerCase()
+          .includes(itemQuery.trim().toLocaleLowerCase()),
+      )
+    : rankedItems?.slice(0, 5);
   const dark = useColorScheme() === "dark";
   const style = {
     color: dark ? "#eef5fa" : "#172b37",
@@ -206,6 +237,7 @@ export function BusinessInsights({
     </View>
   );
   const choose = (p: ReportPeriod) => {
+    if (customerOffset !== undefined) showCustomers(0);
     setPeriod(p);
     setPicker(false);
     setDetail(null);
@@ -345,6 +377,13 @@ export function BusinessInsights({
         disabled={busy}
         onPress={() => void load()}
       />
+      {customerOffset !== undefined && !value?.customers && (
+        <Button
+          label="Back to sales"
+          secondary
+          onPress={() => showCustomers(undefined)}
+        />
+      )}
       {busy ? (
         <Text accessibilityLiveRegion="polite" style={style}>
           {t("summaryLoading")}
@@ -367,7 +406,16 @@ export function BusinessInsights({
               onPress={() => setDetail(null)}
             />
           )}
-          {!detail && (
+          {customerOffset !== undefined && value.customers && (
+            <CustomerSalesReport
+              sales={value.customers}
+              money={money}
+              offset={customerOffset}
+              changePage={showCustomers}
+              leave={() => showCustomers(undefined)}
+            />
+          )}
+          {!detail && customerOffset === undefined && (
             <>
               <Card>
                 {heading(t("salesAfterReturns"))}
@@ -381,6 +429,7 @@ export function BusinessInsights({
                   {money(value.salesAfterReturnsMinor)}
                 </Text>
                 {line(t("issuedBills"), String(value.bills))}
+                {ownerPilot && <Text style={style}>{t("summaryPartial")}</Text>}
                 {line(
                   "Average billed sale",
                   value.bills
@@ -392,10 +441,16 @@ export function BusinessInsights({
                   label={t("salesBreakdown")}
                   onPress={() => setDetail("sales")}
                 />
+                {customerAllowed && value.customerAvailable && (
+                  <Button
+                    label="Sales by customer"
+                    onPress={() => showCustomers(0)}
+                  />
+                )}
               </Card>
               {context.capabilities.includes("items.read") && (
                 <Card>
-                  {heading("Best-selling items")}
+                  {heading(ownerPilot ? "Sales by item" : "Best-selling items")}
                   <View
                     style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
                   >
@@ -420,30 +475,57 @@ export function BusinessInsights({
                         onPress={() => setUnit(g.unit)}
                       />
                     ))}
+                  {ownerPilot && !!rankedItems?.length && (
+                    <>
+                      <Text style={style}>
+                        Showing {visibleItems?.length} of {rankedItems.length}{" "}
+                        ranked items · up to 20 per ranking
+                      </Text>
+                      <TextInput
+                        accessibilityLabel="Find a ranked item"
+                        placeholder="Find a ranked item"
+                        placeholderTextColor={dark ? "#b1c1cb" : "#566a77"}
+                        value={itemQuery}
+                        onChangeText={setItemQuery}
+                        maxLength={100}
+                        autoCorrect={false}
+                        style={[
+                          style,
+                          {
+                            borderWidth: 1,
+                            borderColor: "#a5b7c2",
+                            borderRadius: 12,
+                            padding: 12,
+                            minHeight: 48,
+                          },
+                        ]}
+                      />
+                      {!visibleItems?.length && (
+                        <Text style={style}>
+                          No matching items in this ranking.
+                        </Text>
+                      )}
+                    </>
+                  )}
                   {!value.items ? (
                     <Text style={style}>{t("summaryUnavailable")}</Text>
                   ) : (
-                    (ranking === "sales"
-                      ? value.items.bySales
-                      : quantityGroup?.items || []
-                    )
-                      .slice(0, 5)
-                      .map((i) => (
-                        <Button
-                          secondary
-                          key={i.itemId}
-                          label={i.name}
-                          description={`${money(i.salesAfterReturnsMinor)} · ${i.quantities
-                            .map(
-                              (q) =>
-                                `${formatStockQuantity(q.soldMilli - q.returnedMilli)} ${q.unit}`,
-                            )
-                            .join(", ")}`}
-                          onPress={() => setDetail("item:" + i.itemId)}
-                        />
-                      ))
+                    (visibleItems ?? []).map((i) => (
+                      <Button
+                        secondary
+                        key={i.itemId}
+                        label={i.name}
+                        description={`${money(i.salesAfterReturnsMinor)} · ${i.quantities
+                          .map(
+                            (q) =>
+                              `${formatStockQuantity(q.soldMilli - q.returnedMilli)} ${q.unit}`,
+                          )
+                          .join(", ")}`}
+                        onPress={() => setDetail("item:" + i.itemId)}
+                      />
+                    ))
                   )}
-                  {value.items?.bySales.length === 0 ? (
+                  {value.items && !rankedItems?.length ? (
                     <Text style={style}>No item sales in this period.</Text>
                   ) : null}
                 </Card>
@@ -642,13 +724,34 @@ export function BusinessInsights({
               return i ? (
                 <Card>
                   {heading(i.name)}
+                  {ownerPilot && (
+                    <>
+                      {line(
+                        insightText("Billed sales"),
+                        money(i.billedSalesMinor),
+                      )}
+                      {line(insightText("Returns"), money(i.refundsMinor))}
+                      {i.quantities.map((q) => (
+                        <View key={q.unit} style={{ gap: 6 }}>
+                          {line(
+                            t("quantity"),
+                            formatStockQuantity(q.soldMilli) + " " + q.unit,
+                          )}
+                          {line(
+                            "Quantity returned",
+                            formatStockQuantity(q.returnedMilli) + " " + q.unit,
+                          )}
+                        </View>
+                      ))}
+                    </>
+                  )}
                   {line(
                     t("salesAfterReturns"),
                     money(i.salesAfterReturnsMinor),
                   )}
                   {i.quantities.map((q) =>
                     line(
-                      q.unit,
+                      ownerPilot ? "Net quantity · " + q.unit : q.unit,
                       new Intl.NumberFormat(getFormatLocale()).format(
                         (q.soldMilli - q.returnedMilli) / 1000,
                       ),
