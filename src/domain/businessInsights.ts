@@ -4,7 +4,7 @@ import { type ReportRange, validDay } from "./reportPeriod";
 import { branchDay } from "./preparedOverview";
 const amount = z.number().int().safe(),
   positive = amount.nonnegative();
-const item = z.object({
+export const item = z.object({
   itemId: z.string(),
   name: z.string().max(300),
   billedSalesMinor: positive,

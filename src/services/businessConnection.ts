@@ -1,3 +1,4 @@
+import { canReadReceipts, validateReceipts } from "../domain/receipts";
 import { z } from "zod";
 import {
   validCustomerOffset,
@@ -54,6 +55,7 @@ const discoverySchema = z
     ]),
     wordingProfiles: z.literal("published-wording-v1").optional(),
     itemReporting: z.literal("bounded-items-v1").optional(),
+    salesReporting: z.literal("receipt-history-v1").optional(),
     customerReporting: z.literal("customer-sales-v1").optional(),
     insightReporting: z.literal("bounded-insights-v1").optional(),
     stockReporting: z.literal("bounded-stock-v1").optional(),
@@ -179,6 +181,7 @@ export async function discoverBusinessServer(
     owner?: boolean;
     items?: boolean;
     insights?: boolean;
+    sales?: boolean;
     customers?: boolean;
     approvals?: boolean;
     registerSessions?: boolean;
@@ -194,6 +197,7 @@ export async function discoverBusinessServer(
   if (options.items) query.set("items", "1");
   if (options.wording) query.set("wording", "1");
   if (options.insights) query.set("insights", "1");
+  if (options.sales) query.set("sales", "1");
   if (options.customers) query.set("customers", "1");
   if (options.approvals) query.set("approvals", "1");
   if (options.stock) query.set("stock", "1");
@@ -228,6 +232,44 @@ export function createReportingClient(
   if (!/^pb1_[A-Za-z0-9_-]{43}$/.test(token))
     throw new ConnectionError("signInRequired");
   return {
+    async receipts(
+      context: BusinessContext,
+      branchId: string,
+      range: ReportRange | null,
+      request: { id?: string; cursor?: string } = {},
+    ) {
+      const { id, cursor } = request;
+      if (
+        !canReadReceipts(context) ||
+        !context.branches.some((b) => b.id === branchId)
+      )
+        throw new ConnectionError("accessChanged");
+      if (
+        (id !== undefined && !/^[a-f0-9]{24}$/.test(id)) ||
+        (cursor !== undefined && !/^[A-Za-z0-9_-]{1,512}$/.test(cursor)) ||
+        (cursor && id)
+      )
+        throw new ConnectionError("invalidResponse");
+      const discovery = await discoverBusinessServer(origin, {
+        ...options,
+        insights: true,
+        sales: true,
+      });
+      if (discovery.salesReporting !== "receipt-history-v1")
+        throw new ConnectionError("unsupported");
+      const query = new URLSearchParams({
+        branchId,
+        ...(range ?? { period: "all" }),
+        ...(cursor ? { cursor } : {}),
+      });
+      const raw = await readJson(
+        origin,
+        "/sales" + (id ? "/" + id : "") + "?" + query,
+        options,
+        token,
+      );
+      return validateReceipts(raw, context, branchId, range, id);
+    },
     async insights(
       context: BusinessContext,
       branchId: string,

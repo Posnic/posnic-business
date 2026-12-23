@@ -1,3 +1,5 @@
+import { SalesHistory } from "./SalesHistory";
+import { canReadReceipts } from "../domain/receipts";
 import { insightText } from "../i18n/insights";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -78,6 +80,7 @@ export function BusinessInsights({
     } | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [history, showHistory] = useState(false);
   const [detail, setDetail] = useState<string | null>(null),
     [tableRanking, setTableRanking] = useState<"sales" | "bills">("sales"),
     [ranking, setRanking] = useState<"sales" | "quantity">("sales"),
@@ -377,6 +380,24 @@ export function BusinessInsights({
         disabled={busy}
         onPress={() => void load()}
       />
+      {ownerPilot &&
+        canReadReceipts(context) &&
+        customerOffset === undefined && (
+          <>
+            <Button label="All sales" onPress={() => showHistory(true)} />
+            {history && (
+              <SalesHistory
+                key={key}
+                credential={credential}
+                context={context}
+                branch={selected}
+                range={range}
+                close={() => showHistory(false)}
+                onAccessLost={onAccessLost}
+              />
+            )}
+          </>
+        )}
       {customerOffset !== undefined && !value?.customers && (
         <Button
           label="Back to sales"
@@ -441,6 +462,13 @@ export function BusinessInsights({
                   label={t("salesBreakdown")}
                   onPress={() => setDetail("sales")}
                 />
+                {ownerPilot && range && range.from === range.to && (
+                  <Button
+                    secondary
+                    label="Day-end report"
+                    onPress={() => setDetail("day-end")}
+                  />
+                )}
                 {customerAllowed && value.customerAvailable && (
                   <Button
                     label="Sales by customer"
@@ -691,6 +719,70 @@ export function BusinessInsights({
                   />
                 )}
               </Card>
+            </>
+          )}
+          {detail === "day-end" && (
+            <>
+              <Card>
+                {heading("Day-end report")}
+                <Text style={style}>
+                  {selected.name} · {value.to} · {selected.timezone}
+                </Text>
+                <Text style={style}>
+                  {value.to === day ? "Day in progress. " : ""}
+                  Some sales may still be syncing. This report does not close a
+                  register.
+                </Text>
+                {line("Bills issued", String(value.bills))}
+                {line("Billed sales", money(value.billedSalesMinor))}
+                {line(
+                  "Discounts included",
+                  value.discounts
+                    ? money(value.discounts.amountMinor)
+                    : "Unavailable",
+                )}
+                {line(
+                  "Refunds on this day (" + value.returns.transactions + ")",
+                  money(value.refundsMinor),
+                )}
+                {line(
+                  t("salesAfterReturns"),
+                  money(value.salesAfterReturnsMinor),
+                )}
+              </Card>
+              {context.capabilities.includes("tenders.read") && (
+                <Card>
+                  {heading("Invoice payments")}
+                  <Text style={style}>
+                    Current payments for bills issued this day. Payments can
+                    arrive later. Use register sessions for cash reconciliation.
+                  </Text>
+                  {value.payments ? (
+                    <>
+                      {value.payments.methods.map((m) =>
+                        line(m.name, money(m.amountMinor)),
+                      )}
+                      {line("Received", money(value.payments.receivedMinor))}
+                      {line(
+                        "Outstanding",
+                        money(value.payments.outstandingMinor),
+                      )}
+                    </>
+                  ) : (
+                    <Text style={style}>Payment figures unavailable.</Text>
+                  )}
+                </Card>
+              )}
+              {!!value.items?.bySales.length && (
+                <Card>
+                  {heading("Top items by net sales")}
+                  {value.items.bySales.slice(0, 5).map((i) => (
+                    <View key={i.itemId}>
+                      {line(i.name, money(i.salesAfterReturnsMinor))}
+                    </View>
+                  ))}
+                </Card>
+              )}
             </>
           )}
           {detail === "sales" && (

@@ -1,0 +1,396 @@
+import React, { useState, useRef, useEffect } from "react";
+import {
+  FlatList,
+  Modal,
+  Pressable,
+  ScrollView,
+  View,
+  Text,
+  useColorScheme,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { type BusinessContext } from "../domain/contracts";
+import { type ReportRange } from "../domain/reportPeriod";
+import { type Receipt, type SaleDetail, follows } from "../domain/receipts";
+import { type Credential } from "../services/sessionVault";
+import {
+  createReportingClient,
+  ConnectionError,
+} from "../services/businessConnection";
+import { businessFetch } from "../platform/network";
+import { formatMoney } from "../domain/money";
+import { formatQuantity } from "../domain/quantity";
+import { getFormatLocale } from "../i18n";
+import { Button, Card } from "./ui";
+
+type Props = {
+  context: BusinessContext;
+  credential: Credential;
+  branch: BusinessContext["branches"][number];
+  range: ReportRange | null;
+  onAccessLost: () => void;
+  close: () => void;
+};
+export function SalesHistory(props: Props) {
+  const [filter, setFilter] = useState(false);
+  return (
+    <History
+      key={String(filter)}
+      {...props}
+      filtered={filter}
+      toggle={() => setFilter(!filter)}
+    />
+  );
+}
+function History({
+  context,
+  credential,
+  branch,
+  range,
+  onAccessLost,
+  close,
+  filtered,
+  toggle,
+}: Props & { filtered: boolean; toggle: () => void }) {
+  const dark = useColorScheme() === "dark";
+  const ink = { color: dark ? "#eef5f6" : "#142f3c", fontSize: 16 };
+  const bold = { ...ink, fontWeight: "700" as const, fontSize: 19 };
+  const [rows, setRows] = useState<Receipt[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [id, select] = useState<string>();
+  const [sale, setSale] = useState<SaleDetail>();
+  const [pending, setPending] = useState(true);
+  const [error, setError] = useState("");
+  const active = useRef<AbortController | null>(null);
+  const [expires, setExpires] = useState(() =>
+    Math.min(Date.now() + 60000, Date.parse(credential.expiresAt)),
+  );
+  const money = (n: number) =>
+    formatMoney(n, branch.currency, branch.currencyDigits);
+  const date = (r: Receipt) =>
+    new Intl.DateTimeFormat(getFormatLocale(), {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: branch.timezone,
+    }).format(new Date(r.date));
+  const amount = (label: string, n: number) => (
+    <View
+      key={label}
+      style={{
+        flexDirection: "row",
+        justifyContent: "space-between",
+        gap: 8,
+        flexWrap: "wrap",
+      }}
+    >
+      <Text style={ink}>{label}</Text>
+      <Text style={bold}>{money(n)}</Text>
+    </View>
+  );
+  function cancel() {
+    active.current?.abort();
+    active.current = null;
+  }
+  function back() {
+    cancel();
+    if (!id) {
+      close();
+      return;
+    }
+    select(undefined);
+    setSale(undefined);
+    setPending(false);
+    setError("");
+  }
+  async function load(target?: string, after?: string) {
+    if (active.current) return;
+    if (Date.now() >= Date.parse(credential.expiresAt)) {
+      onAccessLost();
+      return;
+    }
+    const request = new AbortController();
+    active.current = request;
+    setError("");
+    setPending(true);
+    select(target);
+    setSale(undefined);
+    if (!target && !after) {
+      setRows([]);
+      setCursor(null);
+    }
+    try {
+      const result = await createReportingClient(
+        credential.origin,
+        credential.token,
+        { fetcher: businessFetch, signal: request.signal },
+      ).receipts(context, branch.id, filtered ? range : null, {
+        id: target,
+        cursor: after,
+      });
+      if (request.signal.aborted) return;
+      if ("receipt" in result) {
+        setSale(result);
+      } else {
+        if (
+          after &&
+          result.rows.length &&
+          (!follows(result.rows[0]!, rows[rows.length - 1]!) ||
+            result.rows.some((r) => rows.some((old) => old.id === r.id)) ||
+            result.nextCursor === after)
+        )
+          throw Error();
+        setRows(after ? [...rows, ...result.rows] : result.rows);
+        setCursor(result.nextCursor);
+        if (!after)
+          setExpires(
+            Math.min(Date.now() + 60000, Date.parse(credential.expiresAt)),
+          );
+      }
+    } catch (e) {
+      if (request.signal.aborted) return;
+      if (
+        e instanceof ConnectionError &&
+        ["accessChanged", "signInRequired"].includes(e.problem)
+      ) {
+        setRows([]);
+        close();
+        onAccessLost();
+        return;
+      }
+      setError(
+        e instanceof ConnectionError && e.problem === "unsupported"
+          ? "Sale history or this bill is unavailable on this server."
+          : "Unable to load sales. Check your connection and retry.",
+      );
+    } finally {
+      if (!request.signal.aborted) {
+        active.current = null;
+        setPending(false);
+      }
+    }
+  }
+  useEffect(() => {
+    void load();
+    return cancel;
+  }, []);
+  useEffect(() => {
+    const timer = setTimeout(
+      () => {
+        cancel();
+        setRows([]);
+        setSale(undefined);
+        select(undefined);
+        setCursor(null);
+        setPending(false);
+        setError("Sales have expired. Refresh for current figures.");
+      },
+      Math.max(0, expires - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [expires]);
+  const status = (
+    <>
+      {pending && (
+        <Text accessibilityLiveRegion="polite" style={ink}>
+          Loading sales…
+        </Text>
+      )}
+      {!!error && (
+        <>
+          <Text accessibilityRole="alert" style={ink}>
+            {error}
+          </Text>
+          <Button
+            label="Retry"
+            onPress={() =>
+              void load(id, id ? undefined : (cursor ?? undefined))
+            }
+          />
+        </>
+      )}
+    </>
+  );
+  return (
+    <Modal visible onRequestClose={back} animationType="none">
+      <SafeAreaView
+        accessibilityViewIsModal
+        style={{
+          flex: 1,
+          backgroundColor: dark ? "#0e202a" : "#f3f7f8",
+          paddingHorizontal: 16,
+        }}
+      >
+        <View style={{ paddingVertical: 10, gap: 6 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <Text accessibilityRole="header" style={bold}>
+              {id ? "Sale details" : "All sales"}
+            </Text>
+            <Button
+              secondary
+              label={id ? "Back to sales" : "Close sales"}
+              onPress={back}
+            />
+          </View>
+          <Text style={ink}>
+            {branch.name} · {branch.timezone}
+          </Text>
+        </View>
+        <View style={{ flex: 1, display: id ? "none" : "flex" }}>
+          <FlatList
+            data={rows}
+            keyExtractor={(r) => r.id}
+            contentContainerStyle={{ paddingBottom: 32 }}
+            onEndReachedThreshold={0.35}
+            onEndReached={() => {
+              if (cursor && !pending && !error) void load(undefined, cursor);
+            }}
+            ListHeaderComponent={
+              <View style={{ gap: 10, paddingBottom: 10 }}>
+                <Text style={bold}>
+                  {filtered && range
+                    ? range.from === range.to
+                      ? range.from
+                      : range.from + " – " + range.to
+                    : "All dates"}{" "}
+                  · Newest first
+                </Text>
+                <Text style={ink}>
+                  Sorted by issue date. Refunds include later returns. Unsynced
+                  bills may be missing.
+                </Text>
+                <View
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                >
+                  {range && (
+                    <Button
+                      secondary
+                      disabled={pending}
+                      label={filtered ? "Show all dates" : "Use report dates"}
+                      onPress={toggle}
+                    />
+                  )}
+                  <Button
+                    secondary
+                    disabled={pending}
+                    label="Refresh sales"
+                    onPress={() => void load()}
+                  />
+                </View>
+              </View>
+            }
+            renderItem={({ item: r }) => (
+              <Pressable
+                accessibilityRole="button"
+                disabled={pending}
+                onPress={() => void load(r.id)}
+                style={({ pressed }) => ({
+                  paddingVertical: 14,
+                  gap: 5,
+                  borderBottomWidth: 1,
+                  borderColor: dark ? "#476472" : "#cddadd",
+                  opacity: pressed ? 0.65 : 1,
+                })}
+              >
+                {amount("Bill " + r.number, r.billedSalesMinor)}
+                <Text style={ink}>{date(r)} · View details ›</Text>
+                {r.refundsMinor > 0 && (
+                  <Text style={ink}>Refunded {money(r.refundsMinor)}</Text>
+                )}
+              </Pressable>
+            )}
+            ListFooterComponent={
+              <View style={{ paddingVertical: 14, gap: 10 }}>
+                {status}
+                {!pending &&
+                  !error &&
+                  (cursor ? (
+                    <Button
+                      secondary
+                      label="Load older sales"
+                      onPress={() => void load(undefined, cursor)}
+                    />
+                  ) : (
+                    <Text style={ink}>
+                      {rows.length
+                        ? "End of sales"
+                        : "No bills issued in this period."}
+                    </Text>
+                  ))}
+              </View>
+            }
+          />
+        </View>
+        {id && (
+          <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 32 }}>
+            {status}
+            {sale && (
+              <>
+                <Card>
+                  <Text style={bold}>Bill {sale.receipt.number}</Text>
+                  <Text style={ink}>{date(sale.receipt)}</Text>
+                  {amount("Billed", sale.receipt.billedSalesMinor)}
+                  {sale.discounts &&
+                    amount("Discount included", sale.discounts.amountMinor)}
+                  {amount(
+                    "Refunds (" + sale.returns.transactions + ")",
+                    sale.receipt.refundsMinor,
+                  )}
+                  {amount("Sales after returns", sale.salesAfterReturnsMinor)}
+                </Card>
+                {sale.payments && (
+                  <Card>
+                    <Text style={bold}>Invoice payments</Text>
+                    {sale.payments.methods.map((m) =>
+                      amount(m.name, m.amountMinor),
+                    )}
+                    {amount("Outstanding", sale.payments.outstandingMinor)}
+                  </Card>
+                )}
+                {context.capabilities.includes("items.read") && (
+                  <Card>
+                    <Text style={bold}>Items on this bill</Text>
+                    {sale.items?.length ? (
+                      sale.items.map((i) => (
+                        <View
+                          key={i.itemId}
+                          style={{ gap: 5, paddingVertical: 6 }}
+                        >
+                          {amount(i.name, i.salesAfterReturnsMinor)}
+                          {i.quantities.map((q) => (
+                            <Text key={q.unit} style={ink}>
+                              {formatQuantity(q.soldMilli)} {q.unit} sold ·{" "}
+                              {formatQuantity(q.returnedMilli)} returned
+                            </Text>
+                          ))}
+                          {!!i.refundsMinor && (
+                            <Text style={ink}>
+                              Billed {money(i.billedSalesMinor)} · Refunded{" "}
+                              {money(i.refundsMinor)}
+                            </Text>
+                          )}
+                        </View>
+                      ))
+                    ) : (
+                      <Text style={ink}>Item breakdown unavailable.</Text>
+                    )}
+                  </Card>
+                )}
+              </>
+            )}
+          </ScrollView>
+        )}
+      </SafeAreaView>
+    </Modal>
+  );
+}

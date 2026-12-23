@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateReceipts } from "../src/domain/receipts";
+import { type BusinessContext } from "../src/domain/contracts";
+const context: BusinessContext = {
+  businessId: "b",
+  accountId: "a",
+  businessName: "Shop",
+  branches: [
+    {
+      id: "c",
+      name: "South",
+      currency: "GBP",
+      currencyDigits: 2,
+      timezone: "Europe/London",
+    },
+  ],
+  capabilities: ["overview.read", "reporting.manage"],
+};
+const range = { from: "2026-07-10", to: "2026-07-10" };
+const common = {
+  schemaVersion: 1,
+  businessId: "b",
+  branchId: "c",
+  timezone: "Europe/London",
+  currency: "GBP",
+  currencyDigits: 2,
+  ...range,
+  checkedAt: new Date().toISOString(),
+};
+const bill = {
+  id: "b".repeat(24),
+  number: "57",
+  date: "2026-07-09T23:10:00.000Z",
+  billedSalesMinor: 4000,
+  refundsMinor: 1000,
+};
+test("history uses branch-local issue day, freshness, unique ordered ids and permission scope", () => {
+  const page = {
+    ...common,
+    rows: [bill, { ...bill, id: "a".repeat(24) }],
+    nextCursor: null,
+  };
+  const check = (value: unknown) =>
+    validateReceipts(value, context, "c", range);
+  check(page);
+  for (const change of [
+    { rows: [bill, bill] },
+    { rows: [...page.rows].reverse() },
+    { rows: [{ ...bill, date: "2026-07-09T22:59:00.000Z" }] },
+    { branchId: "d" },
+    { currency: "USD" },
+    { checkedAt: "2020-01-01T00:00:00.000Z" },
+    { nextCursor: "bad" },
+  ])
+    assert.throws(() => check({ ...page, ...change }));
+  assert.throws(() =>
+    validateReceipts(
+      page,
+      { ...context, capabilities: ["overview.read"] },
+      "c",
+      range,
+    ),
+  );
+});
+test("a receipt must reconcile and cannot include unauthorized items or payments", () => {
+  const value = {
+    ...common,
+    receipt: bill,
+    salesAfterReturnsMinor: 3000,
+    returns: { amountMinor: 1000, transactions: 1 },
+    discounts: null,
+    items: null,
+    payments: null,
+  };
+  const check = (data: unknown) =>
+    validateReceipts(data, context, "c", range, bill.id);
+  check(value);
+  for (const change of [
+    { receipt: { ...bill, id: "a".repeat(24) } },
+    { salesAfterReturnsMinor: 4000 },
+    {
+      payments: {
+        basis: "invoice-date",
+        receivedMinor: 4000,
+        outstandingMinor: 0,
+        methods: [{ name: "Card", amountMinor: 4000 }],
+      },
+    },
+    {
+      items: [
+        {
+          itemId: "tea",
+          name: "Tea",
+          billedSalesMinor: 4000,
+          refundsMinor: 1000,
+          salesAfterReturnsMinor: 3000,
+          quantities: [],
+        },
+      ],
+    },
+  ])
+    assert.throws(() => check({ ...value, ...change }));
+});

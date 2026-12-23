@@ -44,6 +44,9 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
         authorization: "business-pkce-v1",
         audience: "posnic-business",
         reporting: "bounded-summary-v2",
+        ...(url.searchParams.has("sales")
+          ? { salesReporting: "receipt-history-v1" }
+          : {}),
         insightReporting: "bounded-insights-v1",
         ...(customerEnabled && url.searchParams.has("customers")
           ? { customerReporting: "customer-sales-v1" }
@@ -70,7 +73,61 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
         context: account,
       };
     else if (path.endsWith("/context")) result = account;
-    else if (path.endsWith("/insights")) {
+    else if (path.includes("/sales")) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const now = new Date().toISOString();
+      const to =
+        url.searchParams.get("to") ||
+        new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(
+          new Date(),
+        );
+      const base = {
+        schemaVersion: 1,
+        businessId,
+        branchId,
+        from: url.searchParams.get("from"),
+        to,
+        currency: "INR",
+        currencyDigits: 2,
+        timezone: "Asia/Kolkata",
+        checkedAt: now,
+      };
+      const make = (i: number) => ({
+        id: String(i).padStart(24, "0"),
+        number: "T-" + i,
+        date: to + "T03:00:00.000Z",
+        billedSalesMinor: 50000,
+        refundsMinor: 10000,
+      });
+      result = path.endsWith("/sales")
+        ? url.searchParams.get("cursor") === "older"
+          ? { ...base, rows: [make(1)], nextCursor: null }
+          : {
+              ...base,
+              rows: Array.from({ length: 20 }, (_, i) => make(21 - i)),
+              nextCursor: "older",
+            }
+        : {
+            ...base,
+            receipt: make(Number(path.split("/").pop())),
+            discounts: null,
+            payments: null,
+            returns: { amountMinor: 10000, transactions: 1 },
+            salesAfterReturnsMinor: 40000,
+            items: [
+              {
+                itemId: "tea",
+                name: "Green tea",
+                quantities: [
+                  { unit: "box", soldMilli: 5000, returnedMilli: 1000 },
+                ],
+                billedSalesMinor: 50000,
+                refundsMinor: 10000,
+                salesAfterReturnsMinor: 40000,
+              },
+            ],
+          };
+    } else if (path.endsWith("/insights")) {
       if (url.searchParams.has("customers")) {
         customerRequests.push(url.search);
         if (denial)
@@ -286,6 +343,30 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   await expect(
     report.getByRole("button", { name: /Fish.*500.*4 plate/ }),
   ).toBeVisible();
+  if (pilot) {
+    const click = async (name: string) =>
+      page.getByRole("button", { name, exact: true }).click();
+    await click("Day-end report");
+    await expect(
+      page.getByText("Day in progress.", { exact: false }),
+    ).toBeVisible();
+    await expect(page.getByText("Refunds on this day (0)")).toBeVisible();
+    await click("Back to overview");
+    await click("All sales");
+    await expect(page.getByText("Bill T-21", { exact: true })).toBeVisible();
+    await click("Use report dates");
+    await expect(page.getByText("Bill T-21", { exact: true })).toBeVisible();
+    await page.getByText("Bill T-21", { exact: true }).click();
+    await expect(page.getByText("5 box sold · 1 returned")).toBeVisible();
+    await click("Back to sales");
+    await page.getByText("Bill T-21", { exact: true }).hover();
+    await page.mouse.wheel(0, 4000);
+    await expect(page.getByText("End of sales", { exact: true })).toBeVisible();
+    await page.getByText("Bill T-1", { exact: true }).click();
+    await expect(page.getByText("Green tea", { exact: true })).toBeVisible();
+    await click("Back to sales");
+    await click("Close sales");
+  }
   await report
     .getByRole("button", { name: "By quantity", exact: true })
     .click();
