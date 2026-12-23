@@ -2,13 +2,17 @@ import React, { useState, useRef, useEffect } from "react";
 import {
   FlatList,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   View,
   Text,
   useColorScheme,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { type BusinessContext } from "../domain/contracts";
 import { type ReportRange } from "../domain/reportPeriod";
 import { type Receipt, type SaleDetail, follows } from "../domain/receipts";
@@ -52,6 +56,11 @@ function History({
   filtered,
   toggle,
 }: Props & { filtered: boolean; toggle: () => void }) {
+  // The full-screen iOS modal can lose the native safe-area provider.
+  // Read the presenting screen's insets before entering the modal.
+  const insets = useSafeAreaInsets();
+  const ios = Platform.OS === "ios";
+  const Frame = ios ? View : SafeAreaView;
   const dark = useColorScheme() === "dark";
   const ink = { color: dark ? "#eef5f6" : "#142f3c", fontSize: 16 };
   const bold = { ...ink, fontWeight: "700" as const, fontSize: 19 };
@@ -215,12 +224,20 @@ function History({
   );
   return (
     <Modal visible onRequestClose={back} animationType="none">
-      <SafeAreaView
+      <Frame
         accessibilityViewIsModal
         style={{
           flex: 1,
           backgroundColor: dark ? "#0e202a" : "#f3f7f8",
           paddingHorizontal: 16,
+          ...(ios
+            ? {
+                paddingTop: insets.top,
+                paddingBottom: insets.bottom,
+                paddingLeft: 16 + insets.left,
+                paddingRight: 16 + insets.right,
+              }
+            : {}),
         }}
       >
         <View style={{ paddingVertical: 10, gap: 6 }}>
@@ -390,7 +407,7 @@ function History({
             )}
           </ScrollView>
         )}
-      </SafeAreaView>
+      </Frame>
     </Modal>
   );
 }

@@ -360,7 +360,8 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await expect(page.getByText("5 box sold · 1 returned")).toBeVisible();
     await click("Back to sales");
     await page.getByText("Bill T-21", { exact: true }).hover();
-    await page.mouse.wheel(0, 4000);
+    // Scroll across multiple virtualized windows as the list measures rows.
+    for (let step = 0; step < 6; step++) await page.mouse.wheel(0, 550);
     await expect(page.getByText("End of sales", { exact: true })).toBeVisible();
     await page.getByText("Bill T-1", { exact: true }).click();
     await expect(page.getByText("Green tea", { exact: true })).toBeVisible();
