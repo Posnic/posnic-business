@@ -47,6 +47,16 @@ for (const [width, height] of [
       await input.fill("https://shop.example.com");
       await signIn.click();
       await check(en.serverUnsupported);
+      await page.route(
+        "https://shop.example.com/api/business/v1/discovery",
+        (route) =>
+          route.fulfill({
+            status: 426,
+            json: { error: { code: "https_required" } },
+          }),
+      );
+      await signIn.click();
+      await check(en.serverInvalidResponse);
       await button(en.back).click();
       await expect(error).toHaveCount(0);
       await expect(button(en.cloud)).toBeVisible();

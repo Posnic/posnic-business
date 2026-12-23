@@ -107,6 +107,9 @@ export async function readJson(
       throw new ConnectionError("invalidResponse");
     if (response.status === 401) throw new ConnectionError("signInRequired");
     if (response.status === 403) throw new ConnectionError("accessChanged");
+    // A proxy may reject HTTPS discovery before the server advertises capabilities.
+    if (response.status === 426 && path.split("?")[0] === "/discovery")
+      throw new ConnectionError("invalidResponse");
     if ([404, 405, 426, 501].includes(response.status))
       throw new ConnectionError("unsupported");
     if (response.status === 409 && !request?.acceptErrorStatuses?.includes(409))

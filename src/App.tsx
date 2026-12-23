@@ -268,6 +268,7 @@ function BusinessApp() {
       });
       if (connectionRequest.current === request) {
         setMessage("");
+        scroll.current?.scrollTo({ y: 0, animated: false });
         setCompatibleOrigin(origin);
       }
     } catch (error) {
@@ -335,6 +336,10 @@ function BusinessApp() {
   useEffect(() => {
     if (accountOpen) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (compatibleOrigin) {
+        cancelConnection();
+        return true;
+      }
       if (community) {
         cancelConnection();
         setCommunity(false);
@@ -351,7 +356,7 @@ function BusinessApp() {
       return false;
     });
     return () => sub.remove();
-  }, [accountOpen, community, branchOpen, !!selectedItem]);
+  }, [accountOpen, compatibleOrigin, community, branchOpen, !!selectedItem]);
   const refresh = async () => {
     if (busy.current) return;
     busy.current = true;
@@ -512,6 +517,18 @@ function BusinessApp() {
                   <Text style={styles.brand}>{t("appName").toUpperCase()}</Text>
                   {restoringSession ? (
                     <Text style={styles.text}>{t("unlocking")}</Text>
+                  ) : !started && compatibleOrigin ? (
+                    <AuthorizationPanel
+                      key={compatibleOrigin}
+                      origin={compatibleOrigin}
+                      autoStart
+                      onCancel={cancelConnection}
+                      onConnected={(session) => {
+                        setConnectedSession(session);
+                        setAccountOpen(true);
+                        cancelConnection();
+                      }}
+                    />
                   ) : !started ? (
                     <>
                       <Text
@@ -551,8 +568,7 @@ function BusinessApp() {
                               keyboardType="url"
                               returnKeyType="go"
                               onSubmitEditing={() => {
-                                if (!checking && !compatibleOrigin)
-                                  void checkConnection(server);
+                                if (!checking) void checkConnection(server);
                               }}
                               placeholder="https://shop.example.com"
                               placeholderTextColor={colors.muted}
@@ -584,7 +600,7 @@ function BusinessApp() {
                               label={t(
                                 checking ? "checkingServer" : "secureSignIn",
                               )}
-                              disabled={checking || !!compatibleOrigin}
+                              disabled={checking}
                               onPress={() => {
                                 void checkConnection(server);
                               }}
@@ -604,7 +620,7 @@ function BusinessApp() {
                         <Card>
                           <Button
                             label={t("cloud")}
-                            disabled={checking || !!compatibleOrigin}
+                            disabled={checking}
                             onPress={() => {
                               void checkConnection(CLOUD_ORIGIN);
                             }}
@@ -619,19 +635,6 @@ function BusinessApp() {
                             }}
                           />
                         </Card>
-                      )}
-                      {compatibleOrigin && (
-                        <AuthorizationPanel
-                          key={compatibleOrigin}
-                          origin={compatibleOrigin}
-                          autoStart
-                          onCancel={cancelConnection}
-                          onConnected={(session) => {
-                            setConnectedSession(session);
-                            setAccountOpen(true);
-                            cancelConnection();
-                          }}
-                        />
                       )}
                       <Card>
                         <Text style={styles.title}>{t("readOnly")}</Text>

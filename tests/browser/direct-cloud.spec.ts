@@ -48,6 +48,7 @@ for (const cloud of [true, false])
         body: JSON.stringify(body),
       });
     });
+    await page.setViewportSize({ width: 320, height: 568 });
     await page.goto("/");
     if (!cloud) {
       await page
@@ -74,7 +75,16 @@ for (const cloud of [true, false])
         name: signIn,
         exact: true,
       }),
-    ).toBeDisabled();
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Explore sample business" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Cancel", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(
+      page.getByRole("button", { name: "Reopen sign-in page" }),
+    ).toBeInViewport({ ratio: 1 });
     await popup.close();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(
@@ -92,3 +102,40 @@ for (const cloud of [true, false])
     expect(requests).toBe(2);
     await second.close();
   });
+
+test("failed approval preparation can be cancelled without losing the server", async ({
+  page,
+}) => {
+  const origin = "https://shop.example.com";
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.route(origin + "/api/business/v1/discovery", (route) =>
+    route.fulfill({
+      json: {
+        product: "posnic-business",
+        apiVersion: 1,
+        issuer: origin,
+        authorization: "business-pkce-v1",
+        audience: "posnic-business",
+        reporting: "unavailable",
+      },
+    }),
+  );
+  await page.route(origin + "/api/business/v1/requests", (route) =>
+    route.fulfill({ status: 503, json: {} }),
+  );
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Connect your own server").click();
+  const input = page.getByRole("textbox", { name: "HTTPS server address" });
+  await input.fill(origin);
+  await button("Sign in securely").click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Sign-in could not be completed",
+  );
+  await expect(button("Sign in securely")).toHaveCount(1);
+  await expect(button("Cancel")).toBeInViewport({ ratio: 1 });
+  await button("Cancel").click();
+  await expect(input).toHaveValue(origin);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
