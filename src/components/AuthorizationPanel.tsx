@@ -13,6 +13,7 @@ import {
   type Session,
 } from "../services/authorization";
 import { foregroundAuthorization } from "../services/foregroundAuthorization";
+import { CLOUD_ORIGIN } from "../services/businessConnection";
 import { t } from "../i18n";
 
 export function AuthorizationPanel({
@@ -171,7 +172,7 @@ export function AuthorizationPanel({
       )}
       {attempt ? (
         <View style={{ gap: 12 }}>
-          {!autoStart && (
+          {(!autoStart || attempt.origin !== CLOUD_ORIGIN) && (
             <>
               <Text style={textStyle}>{t("matchingCode")}</Text>
               <Text selectable style={codeStyle}>

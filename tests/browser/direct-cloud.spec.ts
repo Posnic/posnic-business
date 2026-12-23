@@ -65,9 +65,12 @@ for (const cloud of [true, false])
       popup.getByRole("heading", { name: "Approve Business device" }),
     ).toBeVisible();
     expect(requests).toBe(1);
-    await expect(
-      page.getByText("Match this code on the sign-in page"),
-    ).toHaveCount(0);
+    const match = page.getByText("Match this code on the sign-in page");
+    if (cloud) await expect(match).toHaveCount(0);
+    else {
+      await expect(match).toBeVisible();
+      await expect(page.getByText("111111", { exact: true })).toBeInViewport();
+    }
     await expect(page.getByText(origin, { exact: true })).toHaveCount(0);
     await expect(page.getByRole("tab", { name: "Today" })).toHaveCount(0);
     await expect(
@@ -100,6 +103,10 @@ for (const cloud of [true, false])
       second.getByRole("heading", { name: "Approve Business device" }),
     ).toBeVisible();
     expect(requests).toBe(2);
+    if (!cloud) {
+      await expect(page.getByText("111111", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("222222", { exact: true })).toBeVisible();
+    }
     await second.close();
   });
 
