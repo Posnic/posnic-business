@@ -446,6 +446,14 @@ function Insights() {
     useNavigation<
       import("@react-navigation/native").NavigationProp<Tabs, "Insights">
     >();
+  const period = route.params?.period;
+  const comparisonPeriod =
+    period === "yesterday" ||
+    period === "lastSeven" ||
+    period === "lastWeek" ||
+    period === "lastMonth"
+      ? period
+      : "today";
   const focused = useIsFocused();
   const model = useModel(),
     [refresh, setRefresh] = useState<RefreshBinding>(null);
@@ -464,10 +472,9 @@ function Insights() {
               context={model.context}
               credential={model.credential}
               onAccessLost={model.onAccessLost}
-              select={(id, period) => {
-                navigation.setParams({ period });
-                model.setBranch(id);
-              }}
+              period={comparisonPeriod}
+              setPeriod={(period) => navigation.setParams({ period })}
+              select={model.setBranch}
             />
           ) : (
             <BusinessInsights

@@ -7,6 +7,10 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
 }) => {
   test.skip(process.env.EXPO_PUBLIC_OWNER_PILOT !== "1", "pilot build only");
   await page.setViewportSize({ width: 320, height: 780 });
+  const localDay = (offset: number) =>
+    new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/London" }).format(
+      new Date(Date.now() + offset * 86400000),
+    );
   const origin = "https://owner.example.org",
     token = "pb1_" + "s".repeat(43),
     request = "r".repeat(43);
@@ -127,7 +131,13 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
         checkedAt: new Date().toISOString(),
       };
       const net =
-        branchId === "north" ? 7000 : branchId === "south" ? 4000 : 3000;
+        branchId === "north"
+          ? from === localDay(-2)
+            ? 8750
+            : 7000
+          : branchId === "south"
+            ? 4000
+            : 3000;
       const amounts = {
         billedSalesMinor: net,
         refundsMinor: 0,
@@ -207,7 +217,14 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
             itemId: "box",
             unit: "each",
             barcode: "123",
-            onHand: url.searchParams.get("branchId") === "south" ? 20 : 14,
+            onHand:
+              url.searchParams.get("q") === "EMPTY"
+                ? url.searchParams.get("branchId") === "north"
+                  ? 0
+                  : null
+                : url.searchParams.get("branchId") === "south"
+                  ? 20
+                  : 14,
             low: url.searchParams.get("branchId") !== "south",
             incoming: 0,
             threshold: 15,
@@ -270,12 +287,27 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(page.getByText(/Net sales .*110.*2 branches/)).toBeVisible();
   await click("Yesterday");
   await click("Growth");
-  await expect(page.getByText(/Growth .*0.0%/)).toHaveCount(3);
+  await expect(page.getByText(/Growth .*0.0%/)).toHaveCount(2);
+  await expect(page.getByText(/Review decline .*-20.0%/)).toHaveCount(1);
+  await expect(page.getByText(/1 .*South/)).toBeVisible();
+  await click("Average bill");
+  await expect(page.getByText(/1 .*North/)).toBeVisible();
   await click("Compare items");
   await expect(page.getByText(/Tea .*110.*2\/2/)).toBeVisible();
   await click("Estimate profit");
   await page.getByLabel("Costs at North").fill("35");
   await expect(page.getByText(/Estimated profit .*35/)).toBeVisible();
+  await click("Open North · north");
+  await expect(page.getByTestId("business-insights")).toContainText(
+    localDay(-1),
+  );
+  await click("North · north");
+  await page
+    .getByRole("button", { name: "All branches", exact: true })
+    .last()
+    .click();
+  await expect(page.getByText(/Review decline .*-20.0%/)).toHaveCount(1);
+  await expect(page.getByText(/Estimated profit .*35/)).toHaveCount(0);
   await click("Online orders");
   await click("Order Web-north · North");
   await expect(page.getByText(/Black tea/)).toBeVisible();
@@ -286,6 +318,26 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(page.getByText(/BOX .*on hand/)).toHaveCount(3);
 
   await expect(page.getByText(/Review transfer from South/)).toHaveCount(1);
+  await page.getByLabel("Item or SKU across branches").fill("EMPTY");
+  await click("Compare stock levels");
+  await expect(page.getByText(/BOX .*0 each on hand/)).toHaveCount(1);
+  await expect(page.getByText(/On hand unavailable/)).toHaveCount(2);
+  await expect(page.getByText(/Review transfer from/)).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Today", exact: true }).click();
+  await click("Last week");
+  await expect(
+    page.getByRole("button", { name: "Growth", exact: true }),
+  ).toBeVisible();
+  const shift = (new Date(localDay(0)).getUTCDay() + 6) % 7;
+  await expect(
+    page.getByText(localDay(-shift - 7) + " – " + localDay(-shift - 1), {
+      exact: true,
+    }),
+  ).toHaveCount(2);
+  await page.getByRole("tab", { name: "Today", exact: true }).click();
+  await click("Yesterday");
+  await expect(page.getByText(/Review decline .*-20.0%/)).toHaveCount(1);
   await page.getByRole("tab", { name: "Today", exact: true }).click();
   await click("Company A");
   await expect(page.getByText(/110\.00/)).toBeVisible();

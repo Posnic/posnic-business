@@ -30,10 +30,12 @@ type Props = {
   select: (id: string, period: Period) => void;
   onAccessLost: () => void;
   stock?: boolean;
+  period?: Period;
+  setPeriod?: (value: Period) => void;
 };
 export function BranchReports(props: Props) {
   const [mode, change] = useState<Mode>(props.stock ? "Stock" : "Sales");
-  const [period, set] = useState<Period>("today");
+  const period = props.period ?? "today";
   const [query, type] = useState(""),
     [q, search] = useState("");
   const [version, refresh] = useState(0);
@@ -94,18 +96,30 @@ export function BranchReports(props: Props) {
               </View>
             )}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {(["today", "yesterday", "lastSeven", "lastMonth"] as const).map(
-                (p, i) => (
-                  <Button
-                    key={p}
-                    secondary={period !== p}
-                    label={
-                      ["Today", "Yesterday", "Last 7 days", "Last month"][i]!
-                    }
-                    onPress={() => set(p)}
-                  />
-                ),
-              )}
+              {(
+                [
+                  "today",
+                  "yesterday",
+                  "lastSeven",
+                  "lastWeek",
+                  "lastMonth",
+                ] as const
+              ).map((p, i) => (
+                <Button
+                  key={p}
+                  secondary={period !== p}
+                  label={
+                    [
+                      "Today",
+                      "Yesterday",
+                      "Last 7 days",
+                      "Last week",
+                      "Last month",
+                    ][i]!
+                  }
+                  onPress={() => props.setPeriod?.(p)}
+                />
+              ))}
             </View>
             <Button
               secondary
@@ -484,8 +498,11 @@ function Results({
                 {r.branch.name} · {r.name}
               </Text>
               <Text style={ink}>
-                {r.sku} · {r.onHand ?? "—"} {r.unit} on hand · threshold{" "}
-                {r.threshold ?? "—"} · incoming {r.incoming ?? "—"}
+                {r.sku} ·{" "}
+                {r.onHand == null
+                  ? "On hand unavailable"
+                  : r.onHand + " " + r.unit + " on hand"}{" "}
+                · threshold {r.threshold ?? "—"} · incoming {r.incoming ?? "—"}
               </Text>
               <Text style={ink}>
                 {r.observedAt

@@ -97,7 +97,9 @@ test("transfer review needs permission, fresh unambiguous same-company SKU, unit
     { onHand: 5 },
   ])
     assert.deepEqual(run({ ...src, ...edit }), []);
-  assert.deepEqual(run(src, { ...dest, incoming: 2 }), []);
+  for (const incoming of [null, -1, 2])
+    assert.deepEqual(run(src, { ...dest, incoming }), []);
+  assert.deepEqual(run({ ...src, threshold: -1 }), []);
   assert.deepEqual(transferReview(data, [src, src, dest], dest, now), []);
   data.rows[0]!.actions = ["stock"];
   assert.deepEqual(run(), []);

@@ -101,10 +101,10 @@ export function transferReview(
     !fresh(dest) ||
     !dest.low ||
     dest.threshold == null ||
+    dest.threshold < 0 ||
     dest.onHand == null ||
     dest.onHand >= dest.threshold ||
-    dest.incoming == null ||
-    dest.incoming > 0
+    dest.incoming !== 0
   )
     return [];
   return matches.filter((r) => {
@@ -114,6 +114,7 @@ export function transferReview(
       !fresh(r) ||
       r.onHand == null ||
       r.threshold == null ||
+      r.threshold < 0 ||
       r.low ||
       r.onHand <= r.threshold
     )

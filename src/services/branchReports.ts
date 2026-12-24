@@ -13,7 +13,8 @@ import { ConnectionError, createReportingClient } from "./businessConnection";
 import { ownerClient } from "./owner";
 import type { Credential } from "./sessionVault";
 
-export type Period = "today" | "yesterday" | "lastSeven" | "lastMonth";
+export type Period =
+  "today" | "yesterday" | "lastSeven" | "lastWeek" | "lastMonth";
 export type Mode = "Sales" | "Online orders" | "Stock";
 export type Snapshot = {
   summary?: Summary;
