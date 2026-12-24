@@ -45,7 +45,12 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
         audience: "posnic-business",
         reporting: "bounded-summary-v2",
         ...(url.searchParams.has("sales")
-          ? { salesReporting: "receipt-history-v1" }
+          ? {
+              salesReporting: "receipt-history-v1",
+              ...(url.searchParams.get("orders") === "1"
+                ? { onlineOrders: "online-orders-v1" }
+                : {}),
+            }
           : {}),
         insightReporting: "bounded-insights-v1",
         ...(customerEnabled && url.searchParams.has("customers")
@@ -92,41 +97,66 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
         timezone: "Asia/Kolkata",
         checkedAt: now,
       };
+      const online = {
+        channel: "online",
+        fulfilment: "delivery",
+        payment: "unpaid",
+        state: "pending",
+      };
+      const order = {
+        id: "a".repeat(24),
+        number: "Q-7",
+        date: to + "T02:00:00.000Z",
+        online,
+        orderTotalMinor: 12300,
+      };
       const make = (i: number) => ({
         id: String(i).padStart(24, "0"),
         number: "T-" + i,
+        ...(i === 21 && url.searchParams.get("orders") === "include"
+          ? { online: { ...online, payment: "paid", state: "accepted" } }
+          : {}),
         date: to + "T03:00:00.000Z",
         billedSalesMinor: 50000,
         refundsMinor: 10000,
       });
-      result = path.endsWith("/sales")
-        ? url.searchParams.get("cursor") === "older"
-          ? { ...base, rows: [make(1)], nextCursor: null }
-          : {
-              ...base,
-              rows: Array.from({ length: 20 }, (_, i) => make(21 - i)),
-              nextCursor: "older",
-            }
-        : {
-            ...base,
-            receipt: make(Number(path.split("/").pop())),
-            discounts: null,
-            payments: null,
-            returns: { amountMinor: 10000, transactions: 1 },
-            salesAfterReturnsMinor: 40000,
-            items: [
-              {
-                itemId: "tea",
-                name: "Green tea",
-                quantities: [
-                  { unit: "box", soldMilli: 5000, returnedMilli: 1000 },
-                ],
-                billedSalesMinor: 50000,
-                refundsMinor: 10000,
+      result =
+        url.searchParams.get("orders") === "only"
+          ? path.endsWith("/sales")
+            ? { ...base, rows: [order], nextCursor: null }
+            : {
+                ...base,
+                order,
+                lines: [{ name: "Black tea", quantity: 2, unit: "box" }],
+              }
+          : path.endsWith("/sales")
+            ? url.searchParams.get("cursor") === "older"
+              ? { ...base, rows: [make(1)], nextCursor: null }
+              : {
+                  ...base,
+                  rows: Array.from({ length: 20 }, (_, i) => make(21 - i)),
+                  nextCursor: "older",
+                }
+            : {
+                ...base,
+                receipt: make(Number(path.split("/").pop())),
+                discounts: null,
+                payments: null,
+                returns: { amountMinor: 10000, transactions: 1 },
                 salesAfterReturnsMinor: 40000,
-              },
-            ],
-          };
+                items: [
+                  {
+                    itemId: "tea",
+                    name: "Green tea",
+                    quantities: [
+                      { unit: "box", soldMilli: 5000, returnedMilli: 1000 },
+                    ],
+                    billedSalesMinor: 50000,
+                    refundsMinor: 10000,
+                    salesAfterReturnsMinor: 40000,
+                  },
+                ],
+              };
     } else if (path.endsWith("/insights")) {
       if (url.searchParams.has("customers")) {
         customerRequests.push(url.search);
@@ -352,7 +382,15 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     ).toBeVisible();
     await expect(page.getByText("Refunds on this day (0)")).toBeVisible();
     await click("Back to overview");
+    await click("Online orders");
+    await expect(page.getByText("Awaiting approval · Unpaid")).toBeVisible();
+    await click("Use report dates");
+    await page.getByText("Order Q-7", { exact: true }).click();
+    await expect(page.getByText("2 box × Black tea")).toBeVisible();
+    await click("Back to orders");
+    await click("Close orders");
     await click("All sales");
+    await expect(page.getByText("Accepted · Paid")).toBeVisible();
     await expect(page.getByText("Bill T-21", { exact: true })).toBeVisible();
     await click("Use report dates");
     await expect(page.getByText("Bill T-21", { exact: true })).toBeVisible();

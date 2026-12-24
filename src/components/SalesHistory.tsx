@@ -15,7 +15,12 @@ import {
 } from "react-native-safe-area-context";
 import { type BusinessContext } from "../domain/contracts";
 import { type ReportRange } from "../domain/reportPeriod";
-import { type Receipt, type SaleDetail, follows } from "../domain/receipts";
+import {
+  type OrderDetail,
+  type Receipt,
+  type SaleDetail,
+  follows,
+} from "../domain/receipts";
 import { type Credential } from "../services/sessionVault";
 import {
   createReportingClient,
@@ -28,6 +33,7 @@ import { getFormatLocale } from "../i18n";
 import { Button, Card } from "./ui";
 
 type Props = {
+  orders: boolean;
   context: BusinessContext;
   credential: Credential;
   branch: BusinessContext["branches"][number];
@@ -47,6 +53,7 @@ export function SalesHistory(props: Props) {
   );
 }
 function History({
+  orders,
   context,
   credential,
   branch,
@@ -67,6 +74,7 @@ function History({
   const [rows, setRows] = useState<Receipt[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [id, select] = useState<string>();
+  const [order, setOrder] = useState<OrderDetail>();
   const [sale, setSale] = useState<SaleDetail>();
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
@@ -99,6 +107,46 @@ function History({
       <Text style={bold}>{money(n)}</Text>
     </View>
   );
+  const source = (r: Receipt) => {
+    const o = r.online;
+    if (!o) return null;
+    const channel = {
+      online: "Online",
+      marketplace: "Marketplace",
+      ecommerce: "E-commerce",
+    }[o.channel];
+    const method =
+      o.fulfilment &&
+      {
+        pickup: "Pickup",
+        delivery: "Delivery",
+        dine_in: "Dine-in",
+        takeaway: "Takeaway",
+      }[o.fulfilment];
+    const state = {
+      pending: "Awaiting approval",
+      accepted: "Accepted",
+      placed: "Placed",
+      cancelled: "Cancelled",
+      rejected: "Rejected",
+    }[o.state];
+    const paid =
+      o.payment &&
+      {
+        paid: "Paid",
+        partial: "Partly paid",
+        unpaid: "Unpaid",
+        cancelled: "Payment cancelled",
+      }[o.payment];
+    return (
+      <View style={{ gap: 4 }}>
+        <Text style={ink}>{[channel, method].filter(Boolean).join(" · ")}</Text>
+        <Text style={{ ...ink, fontWeight: "600" }}>
+          {[state, paid].filter(Boolean).join(" · ")}
+        </Text>
+      </View>
+    );
+  };
   function cancel() {
     active.current?.abort();
     active.current = null;
@@ -110,6 +158,7 @@ function History({
       return;
     }
     select(undefined);
+    setOrder(undefined);
     setSale(undefined);
     setPending(false);
     setError("");
@@ -125,6 +174,7 @@ function History({
     setError("");
     setPending(true);
     select(target);
+    setOrder(undefined);
     setSale(undefined);
     if (!target && !after) {
       setRows([]);
@@ -138,9 +188,12 @@ function History({
       ).receipts(context, branch.id, filtered ? range : null, {
         id: target,
         cursor: after,
+        orders,
       });
       if (request.signal.aborted) return;
-      if ("receipt" in result) {
+      if ("order" in result) {
+        setOrder(result);
+      } else if ("receipt" in result) {
         setSale(result);
       } else {
         if (
@@ -171,8 +224,12 @@ function History({
       }
       setError(
         e instanceof ConnectionError && e.problem === "unsupported"
-          ? "Sale history or this bill is unavailable on this server."
-          : "Unable to load sales. Check your connection and retry.",
+          ? orders
+            ? "Online orders are unavailable on this server."
+            : "Sale history or this bill is unavailable on this server."
+          : orders
+            ? "Unable to load orders. Check your connection and retry."
+            : "Unable to load sales. Check your connection and retry.",
       );
     } finally {
       if (!request.signal.aborted) {
@@ -190,11 +247,16 @@ function History({
       () => {
         cancel();
         setRows([]);
+        setOrder(undefined);
         setSale(undefined);
         select(undefined);
         setCursor(null);
         setPending(false);
-        setError("Sales have expired. Refresh for current figures.");
+        setError(
+          orders
+            ? "Orders have expired. Refresh for current orders."
+            : "Sales have expired. Refresh for current figures.",
+        );
       },
       Math.max(0, expires - Date.now()),
     );
@@ -204,7 +266,7 @@ function History({
     <>
       {pending && (
         <Text accessibilityLiveRegion="polite" style={ink}>
-          Loading sales…
+          {orders ? "Loading orders…" : "Loading sales…"}
         </Text>
       )}
       {!!error && (
@@ -251,11 +313,25 @@ function History({
             }}
           >
             <Text accessibilityRole="header" style={bold}>
-              {id ? "Sale details" : "All sales"}
+              {orders
+                ? id
+                  ? "Order details"
+                  : "Online orders"
+                : id
+                  ? "Sale details"
+                  : "All sales"}
             </Text>
             <Button
               secondary
-              label={id ? "Back to sales" : "Close sales"}
+              label={
+                orders
+                  ? id
+                    ? "Back to orders"
+                    : "Close orders"
+                  : id
+                    ? "Back to sales"
+                    : "Close sales"
+              }
               onPress={back}
             />
           </View>
@@ -283,8 +359,9 @@ function History({
                   · Newest first
                 </Text>
                 <Text style={ink}>
-                  Sorted by issue date. Refunds include later returns. Unsynced
-                  bills may be missing.
+                  {orders
+                    ? "Order totals include unpaid and cancelled orders. Check payment status before counting sales. Unsynced orders may be missing."
+                    : "Sorted by issue date. Refunds include later returns. Unsynced bills may be missing."}
                 </Text>
                 <View
                   style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
@@ -300,7 +377,7 @@ function History({
                   <Button
                     secondary
                     disabled={pending}
-                    label="Refresh sales"
+                    label={orders ? "Refresh orders" : "Refresh sales"}
                     onPress={() => void load()}
                   />
                 </View>
@@ -319,9 +396,12 @@ function History({
                   opacity: pressed ? 0.65 : 1,
                 })}
               >
-                {amount("Bill " + r.number, r.billedSalesMinor)}
+                {"orderTotalMinor" in r
+                  ? amount("Order " + r.number, r.orderTotalMinor)
+                  : amount("Bill " + r.number, r.billedSalesMinor)}
+                {source(r)}
                 <Text style={ink}>{date(r)} · View details ›</Text>
-                {r.refundsMinor > 0 && (
+                {"refundsMinor" in r && r.refundsMinor > 0 && (
                   <Text style={ink}>Refunded {money(r.refundsMinor)}</Text>
                 )}
               </Pressable>
@@ -334,14 +414,18 @@ function History({
                   (cursor ? (
                     <Button
                       secondary
-                      label="Load older sales"
+                      label={orders ? "Load older orders" : "Load older sales"}
                       onPress={() => void load(undefined, cursor)}
                     />
                   ) : (
                     <Text style={ink}>
                       {rows.length
-                        ? "End of sales"
-                        : "No bills issued in this period."}
+                        ? orders
+                          ? "End of orders"
+                          : "End of sales"
+                        : orders
+                          ? "No online orders in this period."
+                          : "No bills issued in this period."}
                     </Text>
                   ))}
               </View>
@@ -351,11 +435,41 @@ function History({
         {id && (
           <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 32 }}>
             {status}
+            {order && (
+              <>
+                <Card>
+                  <Text style={bold}>Order {order.order.number}</Text>
+                  <Text style={ink}>{date(order.order)}</Text>
+                  {source(order.order)}
+                  {amount("Order total", order.order.orderTotalMinor)}
+                  <Text style={ink}>
+                    Order amount before refunds. See All sales for issued bills
+                    and returns.
+                  </Text>
+                </Card>
+                {context.capabilities.includes("items.read") && (
+                  <Card>
+                    <Text style={bold}>Items ordered</Text>
+                    {order.lines?.length ? (
+                      order.lines.map((line, i) => (
+                        <Text key={i} style={ink}>
+                          {line.quantity}
+                          {line.unit ? " " + line.unit : ""} × {line.name}
+                        </Text>
+                      ))
+                    ) : (
+                      <Text style={ink}>Item breakdown unavailable.</Text>
+                    )}
+                  </Card>
+                )}
+              </>
+            )}
             {sale && (
               <>
                 <Card>
                   <Text style={bold}>Bill {sale.receipt.number}</Text>
                   <Text style={ink}>{date(sale.receipt)}</Text>
+                  {source(sale.receipt)}
                   {amount("Billed", sale.receipt.billedSalesMinor)}
                   {sale.discounts &&
                     amount("Discount included", sale.discounts.amountMinor)}

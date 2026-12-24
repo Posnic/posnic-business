@@ -4,11 +4,26 @@ import { type BusinessContext } from "./contracts";
 import { type ReportRange } from "./reportPeriod";
 import { branchDay } from "./preparedOverview";
 
+const online = z
+  .object({
+    channel: z.enum(["online", "marketplace", "ecommerce"]),
+    state: z.enum(["pending", "placed", "accepted", "cancelled", "rejected"]),
+    fulfilment: z
+      .enum(["dine_in", "pickup", "delivery", "takeaway"])
+      .nullable(),
+    payment: z.enum(["paid", "partial", "unpaid", "cancelled"]).nullable(),
+  })
+  .strict();
 const receipt = insightsSchema.shape.details.element
   .extend({
     id: z.string().regex(/^[a-f0-9]{24}$/),
+    online: online.optional(),
     number: z.string().min(1).max(128),
   })
+  .strict();
+const order = receipt
+  .pick({ id: true, number: true, date: true })
+  .extend({ online, orderTotalMinor: z.number().int().safe().nonnegative() })
   .strict();
 const common = insightsSchema.pick({
   schemaVersion: true,
@@ -42,7 +57,25 @@ const detail = common
     }).shape,
   })
   .strict();
-export type Receipt = z.infer<typeof receipt>;
+const orderPage = page.extend({ rows: z.array(order).max(20) });
+const orderDetail = common
+  .extend({
+    order,
+    lines: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(180),
+            unit: z.string().max(40),
+            quantity: z.number().finite().positive(),
+          })
+          .strict(),
+      )
+      .nullable(),
+  })
+  .strict();
+export type Receipt = z.infer<typeof receipt> | z.infer<typeof order>;
+export type OrderDetail = z.infer<typeof orderDetail>;
 export type SaleDetail = z.infer<typeof detail>;
 export function canReadReceipts(context: BusinessContext) {
   return (
@@ -62,8 +95,15 @@ export function validateReceipts(
   branchId: string,
   range: ReportRange | null,
   id?: string,
+  orders = false,
 ) {
-  const result = id ? detail.parse(input) : page.parse(input);
+  const result = orders
+    ? id
+      ? orderDetail.parse(input)
+      : orderPage.parse(input)
+    : id
+      ? detail.parse(input)
+      : page.parse(input);
   const b = context.branches.find((b) => b.id === branchId);
   if (
     !b ||
@@ -78,7 +118,16 @@ export function validateReceipts(
     Math.abs(Date.now() - Date.parse(result.checkedAt)) > 300000
   )
     throw Error("Invalid receipt scope");
-  const rows = "rows" in result ? result.rows : [result.receipt];
+  if (
+    "order" in result &&
+    (result.order.id !== id ||
+      (result.lines && !context.capabilities.includes("items.read")))
+  )
+    throw Error("Invalid order scope");
+  const rows: Receipt[] =
+    "rows" in result
+      ? result.rows
+      : ["order" in result ? result.order : result.receipt];
   if (
     new Set(rows.map((r) => r.id)).size !== rows.length ||
     ("nextCursor" in result && result.nextCursor && rows.length !== 20)
@@ -89,7 +138,8 @@ export function validateReceipts(
     if (
       (result.from && day < result.from) ||
       day > result.to ||
-      row.refundsMinor > row.billedSalesMinor ||
+      ("refundsMinor" in row && row.refundsMinor > row.billedSalesMinor) ||
+      (row.online?.payment && !context.capabilities.includes("tenders.read")) ||
       (i && !follows(row, rows[i - 1]!))
     )
       throw Error("Invalid receipt");

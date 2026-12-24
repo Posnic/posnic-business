@@ -80,7 +80,7 @@ export function BusinessInsights({
     } | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [history, showHistory] = useState(false);
+  const [history, showHistory] = useState<"sales" | "orders">();
   const [detail, setDetail] = useState<string | null>(null),
     [tableRanking, setTableRanking] = useState<"sales" | "bills">("sales"),
     [ranking, setRanking] = useState<"sales" | "quantity">("sales"),
@@ -384,15 +384,21 @@ export function BusinessInsights({
         canReadReceipts(context) &&
         customerOffset === undefined && (
           <>
-            <Button label="All sales" onPress={() => showHistory(true)} />
+            <Button label="All sales" onPress={() => showHistory("sales")} />
+            <Button
+              secondary
+              label="Online orders"
+              onPress={() => showHistory("orders")}
+            />
             {history && (
               <SalesHistory
+                orders={history === "orders"}
                 key={key}
                 credential={credential}
                 context={context}
                 branch={selected}
                 range={range}
-                close={() => showHistory(false)}
+                close={() => showHistory(undefined)}
                 onAccessLost={onAccessLost}
               />
             )}

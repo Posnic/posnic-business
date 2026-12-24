@@ -55,6 +55,7 @@ const discoverySchema = z
     ]),
     wordingProfiles: z.literal("published-wording-v1").optional(),
     itemReporting: z.literal("bounded-items-v1").optional(),
+    onlineOrders: z.literal("online-orders-v1").optional(),
     salesReporting: z.literal("receipt-history-v1").optional(),
     customerReporting: z.literal("customer-sales-v1").optional(),
     insightReporting: z.literal("bounded-insights-v1").optional(),
@@ -182,6 +183,7 @@ export async function discoverBusinessServer(
     items?: boolean;
     insights?: boolean;
     sales?: boolean;
+    orders?: boolean;
     customers?: boolean;
     approvals?: boolean;
     registerSessions?: boolean;
@@ -197,6 +199,7 @@ export async function discoverBusinessServer(
   if (options.items) query.set("items", "1");
   if (options.wording) query.set("wording", "1");
   if (options.insights) query.set("insights", "1");
+  if (options.orders) query.set("orders", "1");
   if (options.sales) query.set("sales", "1");
   if (options.customers) query.set("customers", "1");
   if (options.approvals) query.set("approvals", "1");
@@ -236,7 +239,7 @@ export function createReportingClient(
       context: BusinessContext,
       branchId: string,
       range: ReportRange | null,
-      request: { id?: string; cursor?: string } = {},
+      request: { id?: string; cursor?: string; orders?: boolean } = {},
     ) {
       const { id, cursor } = request;
       if (
@@ -254,12 +257,20 @@ export function createReportingClient(
         ...options,
         insights: true,
         sales: true,
+        orders: true,
       });
-      if (discovery.salesReporting !== "receipt-history-v1")
+      const supportsOrders = discovery.onlineOrders === "online-orders-v1";
+      if (
+        (request.orders && !supportsOrders) ||
+        discovery.salesReporting !== "receipt-history-v1"
+      )
         throw new ConnectionError("unsupported");
       const query = new URLSearchParams({
         branchId,
         ...(range ?? { period: "all" }),
+        ...(supportsOrders
+          ? { orders: request.orders ? "only" : "include" }
+          : {}),
         ...(cursor ? { cursor } : {}),
       });
       const raw = await readJson(
@@ -268,7 +279,14 @@ export function createReportingClient(
         options,
         token,
       );
-      return validateReceipts(raw, context, branchId, range, id);
+      return validateReceipts(
+        raw,
+        context,
+        branchId,
+        range,
+        id,
+        request.orders,
+      );
     },
     async insights(
       context: BusinessContext,

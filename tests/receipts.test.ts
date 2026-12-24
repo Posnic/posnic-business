@@ -102,3 +102,41 @@ test("a receipt must reconcile and cannot include unauthorized items or payments
   ])
     assert.throws(() => check({ ...value, ...change }));
 });
+
+test("orders are scoped independently from issued receipts and tender and item permissions", () => {
+  const order = {
+    id: bill.id,
+    date: bill.date,
+    number: "W1",
+    orderTotalMinor: 4000,
+    online: {
+      state: "pending",
+      payment: null,
+      channel: "online",
+      fulfilment: "pickup",
+    },
+  };
+  const data = { ...common, order, lines: null };
+  const check = (input: unknown) =>
+    validateReceipts(input, context, "c", range, bill.id, true);
+  check(data);
+  for (const invalid of [
+    { lines: [{ name: "Tea", quantity: 1, unit: "box" }] },
+    { order: { ...order, online: { ...order.online, payment: "paid" } } },
+    { order: { ...order, id: "a".repeat(24) } },
+    { order: { ...order, token_id: "private" } },
+    { branchId: "other" },
+  ])
+    assert.throws(() => check({ ...data, ...invalid }));
+  assert.throws(() =>
+    validateReceipts(
+      { ...common, rows: [bill], nextCursor: null },
+      context,
+      "c",
+      range,
+      undefined,
+      true,
+    ),
+  );
+  assert.throws(() => validateReceipts(data, context, "c", range, bill.id));
+});
