@@ -133,11 +133,15 @@ for (const [locale, messages] of [
     await page
       .getByRole("button", { name: messages.stockAlerts, exact: true })
       .click();
+    const central =
+      process.env.EXPO_PUBLIC_OWNER_PILOT === "1"
+        ? "Central · …aaaaaa"
+        : "Central";
     if (locale === "ar")
-      await page.getByRole("button", { name: "Central", exact: true }).click();
+      await page.getByRole("button", { name: central, exact: true }).click();
     else
       await expect(
-        page.getByRole("button", { name: "Central", exact: true }),
+        page.getByRole("button", { name: central, exact: true }),
       ).toHaveCount(0);
     const frequency = page.getByRole("radiogroup", {
       name: messages.stockAlertFrequency,
