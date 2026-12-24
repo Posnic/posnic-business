@@ -256,6 +256,7 @@
   "registerSummary": "Register session summary",
   "registerCloseHelp": "A summary for each register session, after sync and preparation. This is not a whole-business closing report.",
   "registerUnavailable": "Session totals are unavailable. No amount has been assumed.",
+  "stockSummaryUnavailable": "Low-stock summary unavailable. This branch needs a recent stock update from its reporting desktop.",
   "stockObservationHelp": "Stored quantities from your desktop. Coverage is incomplete; stock may have changed.",
   "stockCoverage": "{known} items checked · {unknown} unavailable · {excluded} excluded",
   "stockNoKnownLow": "No low-stock items in the checked data. Unavailable items may still need attention.",

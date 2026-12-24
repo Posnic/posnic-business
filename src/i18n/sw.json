@@ -256,6 +256,7 @@
   "registerSummary": "Muhtasari wa kipindi cha kaunta",
   "registerCloseHelp": "Muhtasari wa kila kipindi cha kaunta baada ya usawazishaji na maandalizi. Hii si ripoti ya kufunga biashara nzima.",
   "registerUnavailable": "Jumla za kipindi hazipatikani. Hakuna kiasi kilichokadiriwa.",
+  "stockSummaryUnavailable": "Muhtasari wa bidhaa zinazokaribia kuisha haupatikani. Tawi hili linahitaji taarifa za karibuni za bidhaa kutoka kwenye kompyuta ya ripoti.",
   "stockObservationHelp": "Kiasi kilichohifadhiwa kwenye kompyuta yako. Taarifa hazijakamilika; stoo inaweza kuwa imebadilika.",
   "stockCoverage": "Bidhaa {known} zimekaguliwa · {unknown} hazipatikani · {excluded} zimeondolewa",
   "stockNoKnownLow": "Hakuna bidhaa zenye stoo ndogo katika taarifa zilizokaguliwa. Bidhaa zisizopatikana zinaweza kuhitaji ukaguzi.",

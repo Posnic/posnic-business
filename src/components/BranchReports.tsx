@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Text, View, TextInput, useColorScheme } from "react-native";
+import { Keyboard, Text, View, TextInput, useColorScheme } from "react-native";
 import { Button, Card } from "./ui";
 import { SalesHistory } from "./SalesHistory";
 import { type BusinessContext } from "../domain/contracts";
@@ -76,6 +76,7 @@ export function BranchReports(props: Props) {
               label="Compare stock levels"
               disabled={!query.trim()}
               onPress={() => {
+                Keyboard.dismiss();
                 search(query.trim());
                 refresh(version + 1);
               }}

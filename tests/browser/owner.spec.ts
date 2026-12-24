@@ -258,7 +258,13 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
       }
       result = detail();
     } else if (path.includes("/operations/")) result = detail();
-    else {
+    else if (path.endsWith("/stock")) {
+      await route.fulfill({
+        status: 503,
+        json: { error: "summary_unavailable" },
+      });
+      return;
+    } else {
       await route.fulfill({ status: 404, json: {} });
       return;
     }
@@ -358,6 +364,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   ).toBeVisible();
   await page.getByRole("tab", { name: "Stock", exact: true }).click();
   await expect(page.getByText("Movements and transfers · North")).toBeVisible();
+  await expect(page.getByText(messages.stockSummaryUnavailable)).toBeVisible();
   await page.getByLabel("Item, SKU or barcode").fill("123");
   await click("Search stock at North");
   await click("Movements · BOX");

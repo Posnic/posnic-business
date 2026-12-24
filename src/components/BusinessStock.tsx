@@ -106,7 +106,9 @@ export function BusinessStock({
             : error instanceof ConnectionError &&
                 error.problem === "unsupported"
               ? "liveReportsPending"
-              : "summaryUnavailable",
+              : error instanceof ConnectionError && error.problem === "busy"
+                ? "stockSummaryUnavailable"
+                : "summaryUnavailable",
         );
     } finally {
       if (run === generation.current) {

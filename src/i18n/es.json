@@ -256,6 +256,7 @@
   "registerSummary": "Resumen de sesión de caja",
   "registerCloseHelp": "Un resumen por sesión de caja, tras sincronizar y preparar los datos. No es un informe de cierre de todo el negocio.",
   "registerUnavailable": "Los totales de la sesión no están disponibles. No se ha supuesto ningún importe.",
+  "stockSummaryUnavailable": "El resumen de existencias bajas no está disponible. La sucursal necesita datos de stock recientes del equipo de informes.",
   "stockObservationHelp": "Cantidades registradas en tu ordenador. La cobertura es incompleta; el stock puede haber cambiado.",
   "stockCoverage": "{known} artículos revisados · {unknown} no disponibles · {excluded} excluidos",
   "stockNoKnownLow": "No hay stock bajo en los datos revisados. Los artículos no disponibles pueden necesitar revisión.",

@@ -256,6 +256,7 @@
   "registerSummary": "Riepilogo della sessione di cassa",
   "registerCloseHelp": "Un riepilogo per sessione di cassa, dopo sincronizzazione ed elaborazione. Non è un rapporto di chiusura dell’intera attività.",
   "registerUnavailable": "I totali della sessione non sono disponibili. Nessun importo è stato presunto.",
+  "stockSummaryUnavailable": "Riepilogo delle scorte basse non disponibile. Serve un aggiornamento recente dal computer dei report della filiale.",
   "stockObservationHelp": "Quantità registrate sul computer. La copertura è incompleta; le scorte potrebbero essere cambiate.",
   "stockCoverage": "{known} articoli verificati · {unknown} non disponibili · {excluded} esclusi",
   "stockNoKnownLow": "Nessuna scorta bassa nei dati verificati. Gli articoli non disponibili potrebbero richiedere attenzione.",
