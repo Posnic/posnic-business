@@ -33,6 +33,7 @@ import { getFormatLocale } from "../i18n";
 import { Button, Card } from "./ui";
 
 type Props = {
+  initialId?: string;
   orders: boolean;
   restaurant?: boolean;
   context: BusinessContext;
@@ -43,7 +44,7 @@ type Props = {
   close: () => void;
 };
 export function SalesHistory(props: Props) {
-  const [filter, setFilter] = useState(false);
+  const [filter, setFilter] = useState(!!props.initialId);
   return (
     <History
       key={String(filter)}
@@ -54,6 +55,7 @@ export function SalesHistory(props: Props) {
   );
 }
 function History({
+  initialId,
   orders,
   restaurant,
   context,
@@ -165,7 +167,7 @@ function History({
   }
   function back() {
     cancel();
-    if (!id) {
+    if (!id || initialId) {
       close();
       return;
     }
@@ -251,7 +253,7 @@ function History({
     }
   }
   useEffect(() => {
-    void load();
+    void load(initialId);
     return cancel;
   }, []);
   useEffect(() => {

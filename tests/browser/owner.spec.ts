@@ -14,7 +14,13 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
     businessId: "test",
     businessName: "Independent businesses",
     accountId: "operator",
-    capabilities: ["overview.read", "stock.read", "tenders.read"],
+    capabilities: [
+      "overview.read",
+      "stock.read",
+      "tenders.read",
+      "items.read",
+      "reporting.manage",
+    ],
     branches: fixture.rows.map((r) => ({
       id: r.branchId,
       name: r.name,
@@ -47,6 +53,12 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
     timeline: [],
   });
 
+  for (let i = 0; i < 9; i++)
+    account.branches.push({
+      ...account.branches[0]!,
+      id: "extra" + i,
+      name: "Warehouse " + i,
+    });
   await context.route(origin + "/api/business/v1/**", async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname;
@@ -59,6 +71,15 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
         authorization: "business-pkce-v1",
         audience: "posnic-business",
         reporting: "bounded-summary-v2",
+        ...(url.searchParams.has("insights")
+          ? { insightReporting: "bounded-insights-v1" }
+          : {}),
+        ...(url.searchParams.has("sales")
+          ? {
+              salesReporting: "receipt-history-v1",
+              onlineOrders: "online-orders-v1",
+            }
+          : {}),
         ...(url.searchParams.has("owner") ? { owner: "owner-v1" } : {}),
         ...(url.searchParams.get("stock") === "1"
           ? { stockReporting: "bounded-stock-v1" }
@@ -85,7 +106,76 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
         context: account,
       };
     else if (path.endsWith("/context")) result = account;
-    else if (path.endsWith("/owner/v1/summary")) {
+    else if (path.endsWith("/insights") || path.includes("/sales")) {
+      const branchId = url.searchParams.get("branchId")!,
+        from = url.searchParams.get("from")!,
+        to = url.searchParams.get("to")!;
+      if (branchId.startsWith("extra")) {
+        await route.fulfill({ status: 503, json: {} });
+        return;
+      }
+      const b = account.branches.find((b) => b.id === branchId)!;
+      const base = {
+        businessId: "test",
+        branchId,
+        from,
+        to,
+        currency: b.currency,
+        currencyDigits: b.currencyDigits,
+        timezone: b.timezone,
+        schemaVersion: 1,
+        checkedAt: new Date().toISOString(),
+      };
+      const net =
+        branchId === "north" ? 7000 : branchId === "south" ? 4000 : 3000;
+      const amounts = {
+        billedSalesMinor: net,
+        refundsMinor: 0,
+        salesAfterReturnsMinor: net,
+      };
+      const order = {
+        id: "a".repeat(24),
+        number: "Web-" + branchId,
+        date: to + "T01:00:00.000Z",
+        online: {
+          channel: "online",
+          fulfilment: "delivery",
+          payment: "unpaid",
+          state: "pending",
+        },
+        orderTotalMinor: net,
+      };
+      result = path.endsWith("/insights")
+        ? {
+            ...base,
+            ...amounts,
+            bills: 2,
+            complete: false,
+            items: {
+              bySales: [
+                { itemId: "tea", name: "Tea", quantities: [], ...amounts },
+              ],
+              byQuantity: [],
+            },
+            staff: null,
+            hours: Array.from({ length: 24 }, (_, hour) => ({
+              hour,
+              bills: hour ? 0 : 2,
+              billedSalesMinor: hour ? 0 : net,
+            })),
+            discounts: null,
+            returns: { amountMinor: 0, transactions: 0 },
+            payments: null,
+            details: [],
+          }
+        : path.endsWith("/sales")
+          ? { ...base, rows: [order], nextCursor: null }
+          : {
+              ...base,
+              order,
+              lines: [{ name: "Black tea", quantity: 2, unit: "box" }],
+            };
+    } else if (path.endsWith("/owner/v1/summary")) {
       const date = (ms: number) => new Date(Date.now() + ms).toISOString();
       result = {
         ...fixture,
@@ -98,7 +188,14 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
             (Math.floor(Date.now() / 86400000) + 1) * 86400000,
           ).toISOString(),
           observedAt: date(-1000),
-          actions: ["summary", "cash", "stock", "transfers", "receive"],
+          actions: [
+            "summary",
+            "cash",
+            "stock",
+            "transfers",
+            "receive",
+            "request",
+          ],
         })),
       };
     } else if (path.endsWith("/owner/v1/stock"))
@@ -110,7 +207,8 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
             itemId: "box",
             unit: "each",
             barcode: "123",
-            onHand: 14,
+            onHand: url.searchParams.get("branchId") === "south" ? 20 : 14,
+            low: url.searchParams.get("branchId") !== "south",
             incoming: 0,
             threshold: 15,
             observedAt: new Date().toISOString(),
@@ -168,10 +266,40 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   const click = async (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await expect(page.getByText(/140\.00/)).toBeVisible();
+  await page.getByRole("tab", { name: "Sales", exact: true }).click();
+  await expect(page.getByText(/Net sales .*110.*2 branches/)).toBeVisible();
+  await click("Yesterday");
+  await click("Growth");
+  await expect(page.getByText(/Growth .*0.0%/)).toHaveCount(3);
+  await click("Compare items");
+  await expect(page.getByText(/Tea .*110.*2\/2/)).toBeVisible();
+  await click("Estimate profit");
+  await page.getByLabel("Costs at North").fill("35");
+  await expect(page.getByText(/Estimated profit .*35/)).toBeVisible();
+  await click("Online orders");
+  await click("Order Web-north · North");
+  await expect(page.getByText(/Black tea/)).toBeVisible();
+  await click("Back to orders");
+  await page.getByRole("tab", { name: "Stock", exact: true }).click();
+  await page.getByLabel("Item or SKU across branches").fill("BOX");
+  await click("Compare stock levels");
+  await expect(page.getByText(/BOX .*on hand/)).toHaveCount(3);
+
+  await expect(page.getByText(/Review transfer from South/)).toHaveCount(1);
+  await page.getByRole("tab", { name: "Today", exact: true }).click();
   await click("Company A");
   await expect(page.getByText(/110\.00/)).toBeVisible();
   await expect(page.getByText(/Central/)).toHaveCount(0);
-  await click("Open North · north");
+  await click("All branches");
+  const search = page.getByLabel("Find branch");
+  await search.fill("HoUsE");
+  await expect(page.getByRole("button", { name: /Warehouse/ })).toHaveCount(9);
+  await search.press("Escape");
+  await expect(search).toHaveCount(0);
+  await click("All branches");
+  await search.fill("OrT");
+  await search.press("ArrowDown");
+  await search.press("Enter");
   await expect(page.getByRole("tab")).toHaveCount(4);
   await expect(
     page.getByRole("tab", { name: "Sales", exact: true }),
@@ -182,6 +310,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Search stock at North");
   await click("Movements · BOX");
   await expect(page.getByText(/20 → 14/)).toBeVisible();
+
   await page.getByRole("tab", { name: "Today", exact: true }).click();
   await page.getByLabel("Item, SKU or barcode").fill("123");
   await click("Search stock at North");
@@ -209,4 +338,20 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  await click("North · north");
+  await page
+    .getByRole("button", { name: "All branches", exact: true })
+    .last()
+    .click();
+  await page.getByRole("tab", { name: "More", exact: true }).click();
+  await click("Offer preview");
+  await click("Include North - north");
+  await click("Include South - south");
+  await expect(page.getByLabel("Selling price", { exact: true })).toHaveCount(
+    2,
+  );
+  await click("Remove South - south");
+  await expect(page.getByLabel("Selling price", { exact: true })).toHaveCount(
+    1,
+  );
 });

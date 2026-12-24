@@ -1,3 +1,4 @@
+import { BranchReports } from "./BranchReports";
 import { OfferPreview } from "./OwnerReportCards";
 import { shortRef } from "../domain/owner";
 import { OwnerPanel } from "./OwnerPanel";
@@ -21,6 +22,7 @@ import {
   RefreshControl,
   ScrollView,
   Text,
+  TextInput,
   View,
   useColorScheme,
   useWindowDimensions,
@@ -440,6 +442,10 @@ function Today() {
 function Insights() {
   useLocale();
   const route = useRoute<RouteProp<Tabs, "Insights">>();
+  const navigation =
+    useNavigation<
+      import("@react-navigation/native").NavigationProp<Tabs, "Insights">
+    >();
   const focused = useIsFocused();
   const model = useModel(),
     [refresh, setRefresh] = useState<RefreshBinding>(null);
@@ -448,19 +454,37 @@ function Insights() {
       <Heading>{ownerPilot ? "Sales reports" : t("insights")}</Heading>
       <Scope />
       {focused && (
-        <BusinessInsights
-          key={JSON.stringify([
-            model.generation,
-            model.branch,
-            route.params?.period,
-          ])}
-          initialPeriod={route.params?.period}
-          credential={model.credential}
-          context={model.context}
-          branch={model.branch}
-          onAccessLost={model.onAccessLost}
-          onRefreshBinding={setRefresh}
-        />
+        <>
+          {ownerPilot &&
+          !model.branch &&
+          model.context.branches.length > 1 &&
+          model.context.capabilities.includes("overview.read") ? (
+            <BranchReports
+              key={model.generation}
+              context={model.context}
+              credential={model.credential}
+              onAccessLost={model.onAccessLost}
+              select={(id, period) => {
+                navigation.setParams({ period });
+                model.setBranch(id);
+              }}
+            />
+          ) : (
+            <BusinessInsights
+              key={JSON.stringify([
+                model.generation,
+                model.branch,
+                route.params?.period,
+              ])}
+              initialPeriod={route.params?.period}
+              credential={model.credential}
+              context={model.context}
+              branch={model.branch}
+              onAccessLost={model.onAccessLost}
+              onRefreshBinding={setRefresh}
+            />
+          )}
+        </>
       )}
     </Page>
   );
@@ -514,14 +538,31 @@ function Stock() {
           />
         )}
       {focused && (
-        <BusinessStock
-          key={JSON.stringify([model.generation, model.branch])}
-          credential={model.credential}
-          context={model.context}
-          branch={model.branch}
-          onAccessLost={model.onAccessLost}
-          onRefreshBinding={setRefresh}
-        />
+        <>
+          {ownerPilot &&
+          !model.branch &&
+          model.context.branches.length > 1 &&
+          model.context.capabilities.includes("overview.read") &&
+          model.context.capabilities.includes("stock.read") ? (
+            <BranchReports
+              key={model.generation}
+              context={model.context}
+              credential={model.credential}
+              onAccessLost={model.onAccessLost}
+              select={model.setBranch}
+              stock
+            />
+          ) : (
+            <BusinessStock
+              key={JSON.stringify([model.generation, model.branch])}
+              credential={model.credential}
+              context={model.context}
+              branch={model.branch}
+              onAccessLost={model.onAccessLost}
+              onRefreshBinding={setRefresh}
+            />
+          )}
+        </>
       )}
     </Page>
   );
@@ -557,6 +598,7 @@ function Inbox() {
   );
 }
 function Offer() {
+  const [targets, update] = useState<string[]>([]);
   const model = useModel(),
     focused = useIsFocused();
   const branch =
@@ -564,17 +606,51 @@ function Offer() {
     (model.context.branches.length === 1
       ? model.context.branches[0]
       : undefined);
+  const selected = model.context.branches.filter((b) => targets.includes(b.id));
   return (
     <Page>
       <Scope />
+      {focused &&
+        !branch &&
+        model.context.capabilities.includes("reporting.manage") && (
+          <>
+            <Heading>Preview at selected branches</Heading>
+            {model.context.branches.map((b) => (
+              <Button
+                key={b.id}
+                secondary={!targets.includes(b.id)}
+                label={
+                  (targets.includes(b.id) ? "Remove " : "Include ") +
+                  b.name +
+                  " - " +
+                  shortRef(
+                    b.id,
+                    model.context.branches.map((c) => c.id),
+                  )
+                }
+                onPress={() =>
+                  update(
+                    targets.includes(b.id)
+                      ? targets.filter((id) => id !== b.id)
+                      : [...targets, b.id],
+                  )
+                }
+              />
+            ))}
+            {selected.map((b) => (
+              <OfferPreview
+                key={JSON.stringify([model.generation, b.id])}
+                branch={b}
+              />
+            ))}
+          </>
+        )}
       {focused && branch ? (
         <OfferPreview
           key={JSON.stringify([model.generation, branch.id])}
           branch={branch}
         />
-      ) : (
-        <Heading>{t("chooseBranch")}</Heading>
-      )}
+      ) : null}
     </Page>
   );
 }
@@ -871,6 +947,12 @@ function Branches({
 }: NativeStackScreenProps<Routes, "Branches">) {
   useLocale();
   const model = useModel();
+  const [filter, search] = useState("");
+  const [index, highlight] = useState(-1);
+  const matches = model.context.branches.filter((b) =>
+    b.name.toLowerCase().includes(filter.trim().toLowerCase()),
+  );
+  const dark = useColorScheme() === "dark";
   function choose(branchId: string | null) {
     model.setBranch(branchId);
     if (route.params.destination === "scope") navigation.goBack();
@@ -886,7 +968,49 @@ function Branches({
           onPress={() => choose(null)}
         />
       )}
-      {model.context.branches.map((branch) => (
+      {(ownerPilot || model.context.branches.length > 10) && (
+        <TextInput
+          accessibilityLabel="Find branch"
+          placeholder="Find branch"
+          placeholderTextColor={dark ? "#afbdc9" : "#546775"}
+          style={{
+            color: dark ? "white" : "black",
+            padding: 12,
+            borderWidth: 1,
+            borderColor: "#899ba8",
+          }}
+          value={filter}
+          onChangeText={(v) => {
+            search(v);
+            highlight(-1);
+          }}
+          onKeyPress={(e) => {
+            const key = String(e.nativeEvent.key);
+            if (key === "Escape") navigation.goBack();
+            if (key === "ArrowDown" || key === "ArrowUp") {
+              e.preventDefault();
+              highlight((i) =>
+                key === "ArrowDown"
+                  ? Math.min(i + 1, matches.length - 1)
+                  : Math.max(i - 1, 0),
+              );
+            }
+          }}
+          onSubmitEditing={() => {
+            const b = matches[Math.max(0, index)];
+            if (b) choose(b.id);
+          }}
+        />
+      )}
+      {index >= 0 && matches[index] && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: dark ? "white" : "black" }}
+        >
+          {matches[index]?.name}
+        </Text>
+      )}
+      {matches.map((branch) => (
         <Button
           key={branch.id}
           label={
@@ -899,7 +1023,7 @@ function Branches({
                 )
               : branch.name
           }
-          secondary={model.branch !== branch.id}
+          secondary={(matches[index]?.id ?? model.branch) !== branch.id}
           onPress={() => choose(branch.id)}
         />
       ))}

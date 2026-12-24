@@ -20,24 +20,24 @@ export function serviceWindows(hours: BusinessInsights["hours"]) {
   });
 }
 
+export function readAmount(text: string, digits: number) {
+  if (!/^\d{1,10}([.,]\d+)?$/.test(text)) return null;
+  const [whole, fraction = ""] = text.split(/[.,]/);
+  if (fraction.length > digits) return null;
+  const minor = Number(whole + fraction.padEnd(digits, "0"));
+  return Number.isSafeInteger(minor) &&
+    minor <= Math.floor(Number.MAX_SAFE_INTEGER / 100)
+    ? minor
+    : null;
+}
 export function offerEstimate(
   price: string,
   cost: string,
   percent: string,
   digits: number,
 ) {
-  const read = (text: string) => {
-    if (!/^\d{1,10}([.,]\d+)?$/.test(text)) return null;
-    const [whole, fraction = ""] = text.split(/[.,]/);
-    if (fraction.length > digits) return null;
-    const minor = Number(whole + fraction.padEnd(digits, "0"));
-    return Number.isSafeInteger(minor) &&
-      minor <= Math.floor(Number.MAX_SAFE_INTEGER / 100)
-      ? minor
-      : null;
-  };
-  const sell = read(price),
-    expense = read(cost);
+  const sell = readAmount(price, digits),
+    expense = readAmount(cost, digits);
   if (!sell || expense === null || !/^([1-9]|[1-9]\d|100)$/.test(percent))
     return null;
   const discounted = sell - Math.round((sell * Number(percent)) / 100);
