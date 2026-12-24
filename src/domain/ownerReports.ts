@@ -1,0 +1,50 @@
+import type { BusinessInsights } from "./businessInsights";
+
+// Only regroup validated hourly buckets. No inference of covers, occupancy or kitchen times.
+export function serviceWindows(hours: BusinessInsights["hours"]) {
+  return [
+    { name: "Overnight", start: 0, end: 6 },
+    { name: "Breakfast", start: 6, end: 11 },
+    { name: "Lunch", start: 11, end: 15 },
+    { name: "Afternoon", start: 15, end: 18 },
+    { name: "Dinner", start: 18, end: 24 },
+  ].map(({ name, start, end }) => {
+    const rows = hours.filter((h) => h.hour >= start && h.hour < end);
+    return {
+      name,
+      start,
+      end,
+      bills: rows.reduce((x, h) => x + h.bills, 0),
+      billed: rows.reduce((x, h) => x + h.billedSalesMinor, 0),
+    };
+  });
+}
+
+export function offerEstimate(
+  price: string,
+  cost: string,
+  percent: string,
+  digits: number,
+) {
+  const read = (text: string) => {
+    if (!/^\d{1,10}([.,]\d+)?$/.test(text)) return null;
+    const [whole, fraction = ""] = text.split(/[.,]/);
+    if (fraction.length > digits) return null;
+    const minor = Number(whole + fraction.padEnd(digits, "0"));
+    return Number.isSafeInteger(minor) &&
+      minor <= Math.floor(Number.MAX_SAFE_INTEGER / 100)
+      ? minor
+      : null;
+  };
+  const sell = read(price),
+    expense = read(cost);
+  if (!sell || expense === null || !/^([1-9]|[1-9]\d|100)$/.test(percent))
+    return null;
+  const discounted = sell - Math.round((sell * Number(percent)) / 100);
+  const profit = discounted - expense;
+  return {
+    discounted,
+    profit,
+    units: profit > 0 ? Math.ceil((10 * (sell - expense)) / profit) : null,
+  };
+}

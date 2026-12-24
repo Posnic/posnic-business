@@ -34,6 +34,7 @@ import { Button, Card } from "./ui";
 
 type Props = {
   orders: boolean;
+  restaurant?: boolean;
   context: BusinessContext;
   credential: Credential;
   branch: BusinessContext["branches"][number];
@@ -54,6 +55,7 @@ export function SalesHistory(props: Props) {
 }
 function History({
   orders,
+  restaurant,
   context,
   credential,
   branch,
@@ -72,6 +74,16 @@ function History({
   const ink = { color: dark ? "#eef5f6" : "#142f3c", fontSize: 16 };
   const bold = { ...ink, fontWeight: "700" as const, fontSize: 19 };
   const [rows, setRows] = useState<Receipt[]>([]);
+  const [view, setView] = useState<
+    "all" | "pending" | "delivery" | "pickup" | "dine_in" | "takeaway"
+  >("all");
+  const shown = rows.filter(
+    (r) =>
+      view === "all" ||
+      (view === "pending"
+        ? r.online?.state === "pending"
+        : r.online?.fulfilment === view),
+  );
   const [cursor, setCursor] = useState<string | null>(null);
   const [id, select] = useState<string>();
   const [order, setOrder] = useState<OrderDetail>();
@@ -341,12 +353,13 @@ function History({
         </View>
         <View style={{ flex: 1, display: id ? "none" : "flex" }}>
           <FlatList
-            data={rows}
+            data={shown}
             keyExtractor={(r) => r.id}
             contentContainerStyle={{ paddingBottom: 32 }}
             onEndReachedThreshold={0.35}
             onEndReached={() => {
-              if (cursor && !pending && !error) void load(undefined, cursor);
+              if (view === "all" && cursor && !pending && !error)
+                void load(undefined, cursor);
             }}
             ListHeaderComponent={
               <View style={{ gap: 10, paddingBottom: 10 }}>
@@ -366,6 +379,62 @@ function History({
                 <View
                   style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
                 >
+                  {orders && rows.length > 0 && (
+                    <View style={{ gap: 8, width: "100%" }}>
+                      <Text style={ink}>
+                        Showing {shown.length} of {rows.length} loaded orders ·{" "}
+                        {
+                          rows.filter((r) => r.online?.state === "pending")
+                            .length
+                        }{" "}
+                        awaiting approval
+                      </Text>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          flexWrap: "wrap",
+                          gap: 6,
+                        }}
+                      >
+                        {(
+                          [
+                            "all",
+                            "pending",
+                            "delivery",
+                            "pickup",
+                            "dine_in",
+                            "takeaway",
+                          ] as const
+                        )
+                          .filter(
+                            (k) =>
+                              restaurant ||
+                              (k !== "dine_in" && k !== "takeaway") ||
+                              rows.some((r) => r.online?.fulfilment === k),
+                          )
+                          .map((k) => (
+                            <Button
+                              key={k}
+                              secondary={view !== k}
+                              label={
+                                {
+                                  all: "All types",
+                                  pending: "Awaiting approval",
+                                  delivery: "Delivery",
+                                  pickup: "Pickup",
+                                  dine_in: "Dine-in",
+                                  takeaway: "Takeaway",
+                                }[k]
+                              }
+                              onPress={() => setView(k)}
+                            />
+                          ))}
+                      </View>
+                      {!shown.length && (
+                        <Text style={ink}>No matches in loaded orders.</Text>
+                      )}
+                    </View>
+                  )}
                   {range && (
                     <Button
                       secondary

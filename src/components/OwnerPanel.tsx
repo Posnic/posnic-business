@@ -36,6 +36,7 @@ type Props = {
   branch: string | null;
   onAccessLost: () => void;
   select: (id: string) => void;
+  inventoryOnly?: boolean;
 };
 function Label({ children }: { children: React.ReactNode }) {
   const dark = useColorScheme() === "dark";
@@ -121,6 +122,7 @@ function Report({
   branch,
   onAccessLost,
   select,
+  inventoryOnly,
   refresh,
 }: Props & { refresh: () => void }) {
   const ids = context.branches.map((b) => b.id);
@@ -256,6 +258,25 @@ function Report({
       (!branch || r.branchId === branch) &&
       (!company || r.companyId === company),
   );
+  if (inventoryOnly) {
+    const source = rows.length === 1 ? rows[0] : undefined;
+    return source?.actions?.includes("stock") &&
+      context.capabilities.includes("stock.read") ? (
+      <View style={{ gap: 12 }}>
+        <Label>Movements and transfers · {source.name}</Label>
+        <Inventory
+          key={source.branchId}
+          credential={credential}
+          api={api}
+          data={data}
+          id={source.branchId}
+          onAccessLost={onAccessLost}
+          signal={controller.signal}
+        />
+        <Button secondary label="Refresh inventory" onPress={refresh} />
+      </View>
+    ) : null;
+  }
   if (sort)
     rows.sort(
       (a, b) =>
@@ -678,7 +699,8 @@ function Inventory({
                         m.id,
                         history.movements.map((v) => v.id),
                       )}{" "}
-                    · {m.before} → {m.after} ({m.delta})
+                    · {m.before} → {m.after} ({m.delta > 0 ? "+" : ""}
+                    {m.delta} {i.unit})
                   </Label>
                 ))}
                 {history.nextCursor && (

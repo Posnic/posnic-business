@@ -172,6 +172,17 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(page.getByText(/110\.00/)).toBeVisible();
   await expect(page.getByText(/Central/)).toHaveCount(0);
   await click("Open North · north");
+  await expect(page.getByRole("tab")).toHaveCount(4);
+  await expect(
+    page.getByRole("tab", { name: "Sales", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "Stock", exact: true }).click();
+  await expect(page.getByText("Movements and transfers · North")).toBeVisible();
+  await page.getByLabel("Item, SKU or barcode").fill("123");
+  await click("Search stock at North");
+  await click("Movements · BOX");
+  await expect(page.getByText(/20 → 14/)).toBeVisible();
+  await page.getByRole("tab", { name: "Today", exact: true }).click();
   await page.getByLabel("Item, SKU or barcode").fill("123");
   await click("Search stock at North");
   await click("Movements · BOX");

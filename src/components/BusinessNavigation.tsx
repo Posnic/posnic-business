@@ -1,3 +1,4 @@
+import { OfferPreview } from "./OwnerReportCards";
 import { shortRef } from "../domain/owner";
 import { OwnerPanel } from "./OwnerPanel";
 import { ownerPilot } from "../services/owner";
@@ -95,6 +96,8 @@ type Routes = {
   PhoneNotifications: undefined;
   Account: undefined;
   Help: undefined;
+  Offer: undefined;
+  Messages: undefined;
   Approvals: undefined;
   Approval: { requestId: string };
 };
@@ -125,7 +128,13 @@ function palette(dark: boolean) {
     muted: dark ? "#afc1cb" : "#566a77",
     background: dark ? "#101e26" : "#f5f7f8",
     card: dark ? "#192d38" : "#ffffff",
-    brand: dark ? "#71d9ba" : "#146b54",
+    brand: ownerPilot
+      ? dark
+        ? "#8abcff"
+        : "#1358bd"
+      : dark
+        ? "#71d9ba"
+        : "#146b54",
     border: dark ? "#36505e" : "#d9e2e7",
   };
 }
@@ -275,6 +284,16 @@ function Scope() {
     />
   );
 }
+// Keep four tabs when Sales and Stock are both available. The inbox still
+// accepts notifications and has entry points on Today and More.
+function fullOwnerTabs(context: BusinessContext) {
+  return (
+    ownerPilot &&
+    context.branches.length > 0 &&
+    context.capabilities.includes("stock.read") &&
+    context.capabilities.includes("overview.read")
+  );
+}
 function Today() {
   const focused = useIsFocused();
   useLocale();
@@ -295,7 +314,32 @@ function Today() {
       >
         {t("appName").toUpperCase()}
       </Text>
-      <Heading>{model.context.businessName}</Heading>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <Heading>{model.context.businessName}</Heading>
+        </View>
+        {fullOwnerTabs(model.context) && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("inbox")}
+            style={{
+              minWidth: 48,
+              minHeight: 48,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 24,
+              backgroundColor: colors.card,
+            }}
+            onPress={() => navigation.navigate("Messages")}
+          >
+            <Ionicons
+              name="notifications-outline"
+              color={colors.brand}
+              size={24}
+            />
+          </Pressable>
+        )}
+      </View>
       <Scope />
       {ownerPilot &&
         model.context.capabilities.includes("overview.read") &&
@@ -309,24 +353,6 @@ function Today() {
                 params: { period: "today" },
               })
             }
-          />
-        )}
-      {ownerPilot &&
-        focused &&
-        model.context.capabilities.includes("overview.read") &&
-        model.context.branches.length > 0 && (
-          <OwnerPanel
-            key={JSON.stringify([
-              model.context,
-              model.branch,
-              model.generation,
-              model.credential.expiresAt,
-            ])}
-            credential={model.credential}
-            context={model.context}
-            branch={model.branch}
-            onAccessLost={model.onAccessLost}
-            select={model.setBranch}
           />
         )}
       {model.context.capabilities.includes("overview.read") &&
@@ -351,6 +377,24 @@ function Today() {
           </Text>
         </Card>
       )}
+      {ownerPilot &&
+        focused &&
+        model.context.capabilities.includes("overview.read") &&
+        model.context.branches.length > 0 && (
+          <OwnerPanel
+            key={JSON.stringify([
+              model.context,
+              model.branch,
+              model.generation,
+              model.credential.expiresAt,
+            ])}
+            credential={model.credential}
+            context={model.context}
+            branch={model.branch}
+            onAccessLost={model.onAccessLost}
+            select={model.setBranch}
+          />
+        )}
       {model.context.capabilities.includes("overview.read") && (
         <>
           <MenuRow
@@ -450,6 +494,25 @@ function Stock() {
             }}
           />
         )}
+      {ownerPilot &&
+        focused &&
+        model.context.capabilities.includes("overview.read") &&
+        (model.branch || model.context.branches.length === 1) && (
+          <OwnerPanel
+            inventoryOnly
+            key={JSON.stringify([
+              model.context,
+              model.branch,
+              model.generation,
+              model.credential.expiresAt,
+            ])}
+            credential={model.credential}
+            context={model.context}
+            branch={model.branch}
+            onAccessLost={model.onAccessLost}
+            select={model.setBranch}
+          />
+        )}
       {focused && (
         <BusinessStock
           key={JSON.stringify([model.generation, model.branch])}
@@ -493,6 +556,28 @@ function Inbox() {
     </Page>
   );
 }
+function Offer() {
+  const model = useModel(),
+    focused = useIsFocused();
+  const branch =
+    model.context.branches.find((b) => b.id === model.branch) ??
+    (model.context.branches.length === 1
+      ? model.context.branches[0]
+      : undefined);
+  return (
+    <Page>
+      <Scope />
+      {focused && branch ? (
+        <OfferPreview
+          key={JSON.stringify([model.generation, branch.id])}
+          branch={branch}
+        />
+      ) : (
+        <Heading>{t("chooseBranch")}</Heading>
+      )}
+    </Page>
+  );
+}
 function More() {
   useLocale();
   const model = useModel(),
@@ -516,6 +601,28 @@ function More() {
     <Page top>
       <Heading>{t("more")}</Heading>
       <Scope />
+      {ownerPilot &&
+        model.context.capabilities.includes("reporting.manage") &&
+        model.context.branches.length > 0 && (
+          <MenuRow
+            title="Offer preview"
+            detail="Check a discount and its effect on gross profit"
+            icon="pricetag-outline"
+            onPress={() => navigation.navigate("Offer")}
+          />
+        )}
+      {ownerPilot && canReadInbox(model.context) && (
+        <MenuRow
+          title={t("inbox")}
+          icon="mail-outline"
+          onPress={() =>
+            fullOwnerTabs(model.context)
+              ? navigation.navigate("Messages")
+              : navigation.navigate("Home", { screen: "Inbox" })
+          }
+        />
+      )}
+
       <MenuRow
         title={insightText("Account & server")}
         icon="person-circle-outline"
@@ -650,6 +757,23 @@ function Home() {
     colors = palette(useColorScheme() === "dark");
   const insets = useSafeAreaInsets();
   const { fontScale, width } = useWindowDimensions();
+  function tabLabel(route: keyof Tabs) {
+    if (fullOwnerTabs(model.context) && locale === "en") {
+      if (route === "Insights") return "Sales";
+      if (route === "Stock") return "Stock";
+    }
+    return t(
+      (
+        {
+          Today: "today",
+          Insights: "insights",
+          Stock: "stock",
+          Inbox: "inbox",
+          More: "more",
+        } as const
+      )[route],
+    );
+  }
   const [labelHeight, setLabelHeight] = useState(18 * fontScale);
   useEffect(() => setLabelHeight(18 * fontScale), [locale, fontScale, width]);
   return (
@@ -666,17 +790,7 @@ function Home() {
           paddingTop: 4,
           paddingBottom: Math.max(4, insets.bottom),
         },
-        tabBarAccessibilityLabel: t(
-          route.name === "Today"
-            ? "today"
-            : route.name === "Insights"
-              ? "insights"
-              : route.name === "Stock"
-                ? "stock"
-                : route.name === "Inbox"
-                  ? "inbox"
-                  : "more",
-        ),
+        tabBarAccessibilityLabel: tabLabel(route.name),
         tabBarLabelPosition: "below-icon",
         tabBarLabel: ({ color }) => (
           <Text
@@ -695,17 +809,7 @@ function Home() {
               maxWidth: "100%",
             }}
           >
-            {t(
-              route.name === "Today"
-                ? "today"
-                : route.name === "Insights"
-                  ? "insights"
-                  : route.name === "Stock"
-                    ? "stock"
-                    : route.name === "Inbox"
-                      ? "inbox"
-                      : "more",
-            )}
+            {tabLabel(route.name)}
           </Text>
         ),
         tabBarIcon: ({ color, size }) => (
@@ -742,7 +846,7 @@ function Home() {
             options={{ title: t("insights") }}
           />
         )}
-      {canReadInbox(model.context) && (
+      {canReadInbox(model.context) && !fullOwnerTabs(model.context) && (
         <Tab.Screen
           name="Inbox"
           component={Inbox}
@@ -907,7 +1011,8 @@ export function BusinessNavigation({
     colors = palette(dark);
   function openPendingInbox() {
     if (inboxIntent && navigation.isReady() && canReadInbox(context)) {
-      if (context.branches.length > 0)
+      if (fullOwnerTabs(context)) navigation.navigate("Messages");
+      else if (context.branches.length > 0)
         navigation.navigate("Home", { screen: "Inbox" });
       onInboxConsumed();
     }
@@ -962,6 +1067,20 @@ export function BusinessNavigation({
             component={Home}
             options={{ headerShown: false }}
           />
+          {ownerPilot && context.capabilities.includes("reporting.manage") && (
+            <Stack.Screen
+              name="Offer"
+              component={Offer}
+              options={{ title: "Offer preview" }}
+            />
+          )}
+          {fullOwnerTabs(context) && (
+            <Stack.Screen
+              name="Messages"
+              component={Inbox}
+              options={{ title: t("inbox") }}
+            />
+          )}
           <Stack.Screen
             name="Branches"
             component={Branches}

@@ -54,6 +54,7 @@ export function LiveOverview({
     color: dark ? "#eef5fa" : "#172b37",
     textAlign: getTextAlign(),
   };
+  const heroInk = ownerPilot ? { ...ink, color: "#ffffff" } : ink;
   const scope = resolveBranchScope(context, branch);
   const identity = snapshotScope(
     credential.origin,
@@ -235,15 +236,23 @@ export function LiveOverview({
           <View
             style={[
               styles.hero,
-              { backgroundColor: dark ? "#153e3a" : "#e0f4ed" },
+              {
+                backgroundColor: ownerPilot
+                  ? dark
+                    ? "#163b78"
+                    : "#124eae"
+                  : dark
+                    ? "#153e3a"
+                    : "#e0f4ed",
+              },
             ]}
           >
-            <Text style={[styles.text, ink]}>{t("salesAfterReturns")}</Text>
-            <Text selectable style={[styles.amount, ink]}>
+            <Text style={[styles.text, heroInk]}>{t("salesAfterReturns")}</Text>
+            <Text selectable style={[styles.amount, heroInk]}>
               {money(summary.salesAfterReturnsMinor)}
             </Text>
-            <Text style={[styles.text, ink]}>{t("includingTax")}</Text>
-            <Text style={[styles.text, ink]}>
+            <Text style={[styles.text, heroInk]}>{t("includingTax")}</Text>
+            <Text style={[styles.text, heroInk]}>
               {t("salesCheckedTime", {
                 date: summary.businessDate,
                 time: new Intl.DateTimeFormat(getFormatLocale(), {
@@ -253,6 +262,39 @@ export function LiveOverview({
                 }).format(new Date(summary.freshness.checkedAt)),
               })}
             </Text>
+            {ownerPilot && (
+              <View
+                style={[
+                  styles.row,
+                  {
+                    borderTopWidth: 1,
+                    borderColor: "#ffffff66",
+                    paddingTop: 10,
+                  },
+                ]}
+              >
+                <View style={{ flexShrink: 1 }}>
+                  <Text style={[styles.text, heroInk]}>{t("issuedBills")}</Text>
+                  <Text style={[styles.label, heroInk]}>
+                    {summary.completedSales}
+                  </Text>
+                </View>
+                <View style={{ flexShrink: 1 }}>
+                  <Text style={[styles.text, heroInk]}>
+                    Average billed sale
+                  </Text>
+                  <Text style={[styles.label, heroInk]}>
+                    {summary.completedSales
+                      ? money(
+                          Math.round(
+                            summary.billedSalesMinor / summary.completedSales,
+                          ),
+                        )
+                      : "—"}
+                  </Text>
+                </View>
+              </View>
+            )}
           </View>
           <Card>
             <Text accessibilityRole="header" style={[styles.label, ink]}>

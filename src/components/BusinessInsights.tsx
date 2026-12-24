@@ -1,3 +1,4 @@
+import { ServiceReport } from "./OwnerReportCards";
 import { SalesHistory } from "./SalesHistory";
 import { canReadReceipts } from "../domain/receipts";
 import { insightText } from "../i18n/insights";
@@ -85,6 +86,7 @@ export function BusinessInsights({
     [tableRanking, setTableRanking] = useState<"sales" | "bills">("sales"),
     [ranking, setRanking] = useState<"sales" | "quantity">("sales"),
     [unit, setUnit] = useState("");
+  const [allTables, setAllTables] = useState(false);
   const [itemQuery, setItemQuery] = useState("");
   const [offset, showCustomers] = useState<number | undefined>();
   const customerAllowed = ownerPilot && canReadCustomerSales(context);
@@ -124,6 +126,7 @@ export function BusinessInsights({
     controller.current = request;
     const run = ++generation.current;
     setData(null);
+    setAllTables(false);
     setItemQuery("");
     setLegacy(false);
     setError("");
@@ -393,6 +396,7 @@ export function BusinessInsights({
             {history && (
               <SalesHistory
                 orders={history === "orders"}
+                restaurant={Boolean(value?.restaurant)}
                 key={key}
                 credential={credential}
                 context={context}
@@ -482,9 +486,89 @@ export function BusinessInsights({
                   />
                 )}
               </Card>
+              {ownerPilot && value.restaurant && (
+                <ServiceReport
+                  report={value}
+                  money={money}
+                  zone={selected.timezone}
+                />
+              )}
+              {value.restaurant && (
+                <Card>
+                  {heading(insightText("Table performance"))}
+                  <Text style={style}>
+                    Completed bills grouped by recorded table. Split bills count
+                    separately. Live occupancy is unavailable.
+                  </Text>
+                  <View
+                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                  >
+                    <Button
+                      label={insightText("By sales value")}
+                      secondary={tableRanking !== "sales"}
+                      onPress={() => setTableRanking("sales")}
+                    />
+                    <Button
+                      label={insightText("By bill count")}
+                      secondary={tableRanking !== "bills"}
+                      onPress={() => setTableRanking("bills")}
+                    />
+                  </View>
+                  {(tableRanking === "sales"
+                    ? value.restaurant.bySales
+                    : value.restaurant.byBills
+                  )
+                    .slice(0, ownerPilot && allTables ? 20 : 5)
+                    .map((row) => (
+                      <View key={row.id} style={{ gap: 4 }}>
+                        {line(row.name, money(row.salesAfterReturnsMinor))}
+                        <Text style={style}>
+                          {row.bills} bills · Average billed sale{" "}
+                          {row.bills
+                            ? money(
+                                Math.round(row.billedSalesMinor / row.bills),
+                              )
+                            : "—"}
+                        </Text>
+                      </View>
+                    ))}
+                  {value.restaurant.tableCount === 0 && (
+                    <Text style={style}>
+                      No recorded table sales in this period.
+                    </Text>
+                  )}
+                  {value.restaurant.withoutTable &&
+                    line(
+                      "Other / no recorded table",
+                      `${money(value.restaurant.withoutTable.salesAfterReturnsMinor)} · ${value.restaurant.withoutTable.bills} bills`,
+                    )}
+                  {value.restaurant.tableCount > 5 && (
+                    <Text style={style}>
+                      Top{" "}
+                      {ownerPilot && allTables
+                        ? Math.min(20, value.restaurant.tableCount)
+                        : 5}{" "}
+                      of {value.restaurant.tableCount} recorded tables.
+                    </Text>
+                  )}
+                  {ownerPilot && value.restaurant.tableCount > 5 && (
+                    <Button
+                      secondary
+                      label={allTables ? "Show top five" : "Show more tables"}
+                      onPress={() => setAllTables(!allTables)}
+                    />
+                  )}
+                </Card>
+              )}
               {context.capabilities.includes("items.read") && (
                 <Card>
-                  {heading(ownerPilot ? "Sales by item" : "Best-selling items")}
+                  {heading(
+                    ownerPilot
+                      ? value.restaurant
+                        ? "Menu sales"
+                        : "Sales by item"
+                      : "Best-selling items",
+                  )}
                   <View
                     style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
                   >
@@ -517,7 +601,11 @@ export function BusinessInsights({
                       </Text>
                       <TextInput
                         accessibilityLabel="Find a ranked item"
-                        placeholder="Find a ranked item"
+                        placeholder={
+                          value.restaurant
+                            ? "Find a ranked menu item"
+                            : "Find a ranked item"
+                        }
                         placeholderTextColor={dark ? "#b1c1cb" : "#566a77"}
                         value={itemQuery}
                         onChangeText={setItemQuery}
@@ -545,18 +633,40 @@ export function BusinessInsights({
                     <Text style={style}>{t("summaryUnavailable")}</Text>
                   ) : (
                     (visibleItems ?? []).map((i) => (
-                      <Button
-                        secondary
-                        key={i.itemId}
-                        label={i.name}
-                        description={`${money(i.salesAfterReturnsMinor)} · ${i.quantities
-                          .map(
-                            (q) =>
-                              `${formatStockQuantity(q.soldMilli - q.returnedMilli)} ${q.unit}`,
-                          )
-                          .join(", ")}`}
-                        onPress={() => setDetail("item:" + i.itemId)}
-                      />
+                      <View key={i.itemId} style={{ gap: 4 }}>
+                        <Button
+                          secondary
+                          key={i.itemId}
+                          label={i.name}
+                          description={`${money(i.salesAfterReturnsMinor)} · ${i.quantities
+                            .map(
+                              (q) =>
+                                `${formatStockQuantity(q.soldMilli - q.returnedMilli)} ${q.unit}`,
+                            )
+                            .join(", ")}`}
+                          onPress={() => setDetail("item:" + i.itemId)}
+                        />
+                        {ownerPilot &&
+                          ranking === "sales" &&
+                          i.salesAfterReturnsMinor > 0 && (
+                            <View
+                              style={{
+                                height: 5,
+                                backgroundColor: dark ? "#324965" : "#e0e9f9",
+                                borderRadius: 5,
+                              }}
+                            >
+                              <View
+                                style={{
+                                  height: 5,
+                                  borderRadius: 5,
+                                  width: `${(100 * i.salesAfterReturnsMinor) / Math.max(1, ...(rankedItems ?? []).map((x) => x.salesAfterReturnsMinor))}%`,
+                                  backgroundColor: dark ? "#80bcff" : "#1756b9",
+                                }}
+                              />
+                            </View>
+                          )}
+                      </View>
                     ))
                   )}
                   {value.items && !rankedItems?.length ? (
@@ -566,7 +676,11 @@ export function BusinessInsights({
               )}
               {value.bills > 0 && (
                 <Card>
-                  {heading(insightText("Peak hours"))}
+                  {heading(
+                    ownerPilot && value.restaurant
+                      ? "Peak service hours"
+                      : insightText("Peak hours"),
+                  )}
                   {(() => {
                     const peak = [...value.hours].sort(
                       (a, b) => b.billedSalesMinor - a.billedSalesMinor,
@@ -627,65 +741,13 @@ export function BusinessInsights({
                     />
                   </Card>
                 )}
-              {value.restaurant && (
-                <Card>
-                  {heading(insightText("Table performance"))}
-                  <Text style={style}>
-                    Completed bills by recorded table. Split bills count
-                    separately; this is not table occupancy.
-                  </Text>
-                  <View
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
-                  >
-                    <Button
-                      label={insightText("By sales value")}
-                      secondary={tableRanking !== "sales"}
-                      onPress={() => setTableRanking("sales")}
-                    />
-                    <Button
-                      label={insightText("By bill count")}
-                      secondary={tableRanking !== "bills"}
-                      onPress={() => setTableRanking("bills")}
-                    />
-                  </View>
-                  {(tableRanking === "sales"
-                    ? value.restaurant.bySales
-                    : value.restaurant.byBills
-                  )
-                    .slice(0, 5)
-                    .map((row) => (
-                      <View key={row.id} style={{ gap: 4 }}>
-                        {line(row.name, money(row.salesAfterReturnsMinor))}
-                        <Text style={style}>
-                          {row.bills} bills · Average billed sale{" "}
-                          {row.bills
-                            ? money(
-                                Math.round(row.billedSalesMinor / row.bills),
-                              )
-                            : "—"}
-                        </Text>
-                      </View>
-                    ))}
-                  {value.restaurant.tableCount === 0 && (
-                    <Text style={style}>
-                      No recorded table sales in this period.
-                    </Text>
-                  )}
-                  {value.restaurant.withoutTable &&
-                    line(
-                      "Other / no recorded table",
-                      `${money(value.restaurant.withoutTable.salesAfterReturnsMinor)} · ${value.restaurant.withoutTable.bills} bills`,
-                    )}
-                  {value.restaurant.tableCount > 5 && (
-                    <Text style={style}>
-                      Top 5 of {value.restaurant.tableCount} recorded tables.
-                    </Text>
-                  )}
-                </Card>
-              )}
               {context.capabilities.includes("reporting.manage") && (
                 <Card>
-                  {heading(insightText("Staff sales"))}
+                  {heading(
+                    ownerPilot && value.restaurant
+                      ? "Service team sales"
+                      : insightText("Staff sales"),
+                  )}
                   <Text style={style}>
                     Based on staff recorded on each sale.
                   </Text>
@@ -731,6 +793,13 @@ export function BusinessInsights({
             <>
               <Card>
                 {heading("Day-end report")}
+                {value.restaurant && (
+                  <ServiceReport
+                    report={value}
+                    money={money}
+                    zone={selected.timezone}
+                  />
+                )}
                 <Text style={style}>
                   {selected.name} · {value.to} · {selected.timezone}
                 </Text>

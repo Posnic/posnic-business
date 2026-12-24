@@ -384,6 +384,10 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await click("Back to overview");
     await click("Online orders");
     await expect(page.getByText("Awaiting approval · Unpaid")).toBeVisible();
+    await click("Pickup");
+    await expect(page.getByText("No matches in loaded orders.")).toBeVisible();
+    await click("Delivery");
+    await expect(page.getByText("Order Q-7", { exact: true })).toBeVisible();
     await click("Use report dates");
     await page.getByText("Order Q-7", { exact: true }).click();
     await expect(page.getByText("2 box × Black tea")).toBeVisible();
@@ -428,6 +432,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     path: "test-results/implemented-insights.png",
     fullPage: true,
   });
+  await expect(report.getByTestId("restaurant-service")).toHaveCount(0);
   await report.getByRole("button", { name: "Last week", exact: true }).click();
   await expect.poll(() => requests.length).toBe(2);
   const query = requests[1];
@@ -442,6 +447,17 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     .getByRole("heading", { name: "Table performance", exact: true })
     .scrollIntoViewIfNeeded();
   await page.screenshot({ path: "test-results/restaurant-insights.png" });
+  if (pilot) {
+    await expect(
+      report.getByRole("heading", { name: "Menu sales" }),
+    ).toBeVisible();
+    const service = report.getByTestId("restaurant-service");
+    await expect(service.getByText("Lunch · 4 bills")).toBeVisible();
+    await service.getByRole("button", { name: "Lunch", exact: true }).click();
+    await expect(service.getByText(/Lunch · 11:00–15:00/)).toBeVisible();
+    await service.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "test-results/restaurant-service.png" });
+  }
   await report.getByRole("button", { name: "plate", exact: true }).click();
   await report.getByRole("button", { name: /Fish/ }).click();
   await expect(
@@ -460,6 +476,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   await expect(
     report.getByRole("button", { name: "kg", exact: true }),
   ).toHaveCount(0);
+  await expect(report.getByTestId("restaurant-service")).toHaveCount(0);
   for (const label of [
     "Payments & unpaid bills",
     "Discounts & returns",
@@ -547,4 +564,25 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     page.getByRole("button", { name: "Language", exact: true }),
   ).toBeVisible();
   await page.screenshot({ path: "test-results/implemented-insights-more.png" });
+  if (pilot) {
+    await page
+      .getByRole("button", { name: "Offer preview", exact: true })
+      .click();
+    for (const [key, v] of [
+      ["Selling price", "100"],
+      ["Cost per unit", "70"],
+      ["Discount %", "10"],
+    ] as const)
+      await page.getByLabel(key, { exact: true }).fill(v);
+    await expect(page.getByText(/Sell 15 units/)).toBeVisible();
+    await page.screenshot({ path: "test-results/offer-preview.png" });
+    await page.getByLabel("Discount %", { exact: true }).fill("30");
+    await expect(
+      page.getByText("No positive gross profit remains."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Clear amounts" }).click();
+    await expect(page.getByLabel("Selling price", { exact: true })).toHaveValue(
+      "",
+    );
+  }
 });
