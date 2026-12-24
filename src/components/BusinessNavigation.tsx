@@ -165,10 +165,14 @@ function Page({
   return (
     <ScrollView
       ref={scroll}
-      style={{ flex: 1, backgroundColor: colors.background }}
+      style={{
+        flex: 1,
+        marginTop: top ? insets.top : 0,
+        backgroundColor: colors.background,
+      }}
       contentContainerStyle={{
         paddingHorizontal: 22,
-        paddingTop: 22 + (top ? insets.top : 0),
+        paddingTop: 22,
         paddingBottom: 30,
         gap: 16,
       }}

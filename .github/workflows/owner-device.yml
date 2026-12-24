@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 65
     env:
       EXPO_PUBLIC_OWNER_PILOT: "1"
-      POSNIC_IOS_BUILD_NUMBER: "122426"
+      POSNIC_IOS_BUILD_NUMBER: "122427"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,8 +37,8 @@ jobs:
           lipo "$app/PosnicBusiness" -verify_arch arm64
           codesign --force --deep --sign - "$app"
           codesign --verify --deep "$app"
-          ditto -c -k --keepParent Payload Business-owner-QA-122426.ipa
-          shasum -a 256 Business-owner-QA-122426.ipa > SHA256SUMS
+          ditto -c -k --keepParent Payload Business-owner-QA-122427.ipa
+          shasum -a 256 Business-owner-QA-122427.ipa > SHA256SUMS
           echo "$GITHUB_SHA" > SOURCE_COMMIT.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -46,6 +46,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           path: |
-            Business-owner-QA-122426.ipa
+            Business-owner-QA-122427.ipa
             SHA256SUMS
             SOURCE_COMMIT.txt

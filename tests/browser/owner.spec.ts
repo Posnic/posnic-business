@@ -270,6 +270,11 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
     }
     await route.fulfill({ json: result });
   });
+  // Simulate a phone cutout while the signed-in tabs scroll.
+  const device = await context.newCDPSession(page);
+  await device.send("Emulation.setSafeAreaInsetsOverride", {
+    insets: { top: 48 },
+  });
   await page.goto("/");
   await page
     .getByRole("button", { name: messages.community, exact: true })
@@ -300,6 +305,24 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(page.getByText(/1 .*North/)).toBeVisible();
   await click("Compare items");
   await expect(page.getByText(/Tea .*110.*2\/2/)).toBeVisible();
+  const estimate = page.getByRole("button", {
+    name: "Estimate profit",
+    exact: true,
+  });
+  await estimate.scrollIntoViewIfNeeded();
+  const scrollTop = await estimate.evaluate((button) => {
+    for (let node = button.parentElement; node; node = node.parentElement) {
+      if (
+        ["auto", "scroll"].includes(getComputedStyle(node).overflowY) &&
+        node.scrollHeight > node.clientHeight
+      ) {
+        node.scrollTop = node.scrollHeight;
+        return node.getBoundingClientRect().top;
+      }
+    }
+    return -1;
+  });
+  expect(scrollTop).toBeGreaterThanOrEqual(48);
   await click("Estimate profit");
   await page.getByLabel("Costs at North").fill("35");
   await expect(page.getByText(/Estimated profit .*35/)).toBeVisible();
