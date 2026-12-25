@@ -129,3 +129,26 @@ export function discountLimit(
     return undefined;
   return { percent: low, price: offer.discounted };
 }
+
+// The invoice count is the denominator. A receipt can carry more than one reduction.
+export function discountStats({
+  bills,
+  discounts,
+}: Pick<BusinessInsights, "bills" | "discounts">) {
+  if (
+    !discounts ||
+    discounts.bills > bills ||
+    (discounts.bills === 0) !== (discounts.amountMinor === 0)
+  )
+    return null;
+  const count = BigInt(discounts.bills);
+  return {
+    spend: discounts.amountMinor,
+    discounted: discounts.bills,
+    bills,
+    share: bills ? discounts.bills / bills : null,
+    average: count
+      ? Number((BigInt(discounts.amountMinor) + count / 2n) / count)
+      : null,
+  };
+}

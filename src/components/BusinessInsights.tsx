@@ -1,3 +1,4 @@
+import { DiscountReport } from "./DiscountReport";
 import { PageInput } from "./PageInput";
 import { TodayActivity, HourChart, type ActivityReport } from "./TodayActivity";
 import { ServiceReport } from "./OwnerReportCards";
@@ -410,7 +411,7 @@ export function BusinessInsights({
     [
       "adjustments",
       "Discounts and returns",
-      "Reductions, refunds and returned bills",
+      "Discount spend, bill share and refunds",
     ],
     ...(value?.bills
       ? [["hours", "Busy hours", "Sales activity by time of day"]]
@@ -1627,7 +1628,15 @@ export function BusinessInsights({
           {detail === "adjustments" && (
             <Card>
               {heading(insightText("Discounts & returns"))}
-              {value.discounts ? (
+              {ownerPilot ? (
+                <DiscountReport
+                  value={value}
+                  range={range}
+                  context={context}
+                  credential={credential}
+                  onAccessLost={onAccessLost}
+                />
+              ) : value.discounts ? (
                 <>
                   {line(
                     insightText("Discounts"),

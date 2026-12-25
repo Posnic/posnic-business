@@ -33,6 +33,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   let customerEnabled = true;
   let restaurantToday = false;
   let denial = 0;
+  let priorDiscounts: "normal" | "missing" | "lower" = "normal";
   const customerRequests: string[] = [];
   await context.route(origin + "/api/business/v1/**", async (route) => {
     const url = new URL(route.request().url()),
@@ -355,7 +356,13 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
           billedSalesMinor: hour === 12 ? billed : 0,
           bills: hour === 12 ? 4 : 0,
         })),
-        discounts: { amountMinor: 1000, bills: 1 },
+        discounts:
+          priorDiscounts === "missing"
+            ? null
+            : {
+                amountMinor: priorDiscounts === "lower" ? 500 : 1000,
+                bills: 1,
+              },
         returns: { amountMinor: 0, transactions: 0 },
         payments: {
           basis: "invoice-date",
@@ -742,6 +749,26 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await input.fill("");
     await press("Unpin Item sales");
     await expect(page.getByText("Pinned for this session")).toHaveCount(0);
+    await press("Discounts and returns");
+    const discounts = report.getByTestId("discount-report");
+    await expect(discounts).toContainText("Discounted bills · 1 of 4 · 25%");
+    await expect(
+      discounts.getByText(/Average per discounted bill .*10.00/),
+    ).toBeVisible();
+    priorDiscounts = "missing";
+    await press("Compare previous period");
+    await expect(discounts).toContainText("Previous discounts unavailable");
+    priorDiscounts = "lower";
+    await press("Compare previous period");
+    await expect(discounts).toContainText("5.00 more spent on discounts");
+    await page.screenshot({
+      path: test.info().outputPath("discount-comparison.png"),
+    });
+    priorDiscounts = "normal";
+    await press("Back to reports");
+    await press("Discounts and returns");
+    await expect(discounts).not.toContainText("5.00 more spent");
+    await press("Back to reports");
     await press("Pin Day-end report");
     await press("More dates");
     await press("This week");

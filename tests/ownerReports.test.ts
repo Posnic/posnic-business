@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  discountStats,
   offerEstimate,
   serviceWindows,
   compareOffer,
@@ -142,4 +143,24 @@ test("discount limit agrees with the highest profitable rounded scenario", () =>
         }
         assert.equal(best?.percent ?? 0, found);
       }
+});
+
+test("discount spend counts invoices, rounds minor units once and keeps missing data distinct", () => {
+  const read = (bills: number, n: number, amountMinor: number) =>
+    discountStats({ bills, discounts: { bills: n, amountMinor } });
+  assert.deepEqual(read(8, 2, 401), {
+    bills: 8,
+    discounted: 2,
+    spend: 401,
+    share: 0.25,
+    average: 201,
+  });
+  assert.equal(read(2, 2, Number.MAX_SAFE_INTEGER)?.average, 4503599627370496);
+  assert.equal(read(0, 0, 0)?.share, null);
+  assert.equal(read(4, 0, 0)?.share, 0);
+  assert.equal(read(4, 0, 0)?.average, null);
+  assert.equal(read(4, 5, 100), null);
+  assert.equal(read(4, 0, 10), null);
+  assert.equal(read(4, 2, 0), null);
+  assert.equal(discountStats({ bills: 4, discounts: null }), null);
 });
