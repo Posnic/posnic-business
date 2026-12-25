@@ -1,11 +1,6 @@
+import { PageInput } from "./PageInput";
 import React, { useEffect, useState } from "react";
-import {
-  BackHandler,
-  Text,
-  TextInput,
-  View,
-  useColorScheme,
-} from "react-native";
+import { BackHandler, Text, View, useColorScheme } from "react-native";
 import { Button, Card } from "./ui";
 import { t, getTextAlign } from "../i18n";
 import { formatStockQuantity } from "../domain/quantity";
@@ -163,7 +158,7 @@ export function CustomerSalesReport({
             : "No named customers in this period."}
         </Text>
         {!!rows.length && (
-          <TextInput
+          <PageInput
             accessibilityLabel="Search customers or items on this page"
             placeholder="Find a customer or item"
             autoCorrect={false}

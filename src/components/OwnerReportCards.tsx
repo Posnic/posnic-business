@@ -1,5 +1,6 @@
+import { PageInput } from "./PageInput";
 import React, { useState } from "react";
-import { Text, View, TextInput, useColorScheme } from "react-native";
+import { Text, View, useColorScheme } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Card, Button } from "./ui";
 import { getTextAlign } from "../i18n";
@@ -158,7 +159,7 @@ export function OfferPreview({
   const field = (label: string, value: string, change: (v: string) => void) => (
     <View style={{ gap: 5 }}>
       <Text style={ink}>{label}</Text>
-      <TextInput
+      <PageInput
         accessibilityLabel={label}
         value={value}
         onChangeText={change}

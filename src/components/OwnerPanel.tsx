@@ -1,3 +1,4 @@
+import { PageInput } from "./PageInput";
 import { MovementHistory } from "./MovementHistory";
 import { formatStockQuantity } from "../domain/quantity";
 import type { Location } from "../domain/owner";
@@ -7,7 +8,6 @@ import {
   type ScrollView,
   AppState,
   Text,
-  TextInput,
   View,
   useColorScheme,
 } from "react-native";
@@ -82,7 +82,7 @@ export function Field({
   return (
     <View style={{ gap: 4 }}>
       <Label>{label}</Label>
-      <TextInput
+      <PageInput
         accessibilityLabel={label}
         value={value}
         editable={!disabled}

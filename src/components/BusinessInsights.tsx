@@ -1,3 +1,4 @@
+import { PageInput } from "./PageInput";
 import { TodayActivity, HourChart, type ActivityReport } from "./TodayActivity";
 import { ServiceReport } from "./OwnerReportCards";
 import { SalesHistory } from "./SalesHistory";
@@ -8,7 +9,6 @@ import {
   BackHandler,
   Pressable,
   Text,
-  TextInput,
   View,
   useColorScheme,
 } from "react-native";
@@ -561,7 +561,7 @@ export function BusinessInsights({
             />
           ))}
           <Text style={style}>Custom range · YYYY-MM-DD</Text>
-          <TextInput
+          <PageInput
             accessibilityLabel={insightText("From date")}
             value={from}
             onChangeText={setFrom}
@@ -576,7 +576,7 @@ export function BusinessInsights({
               },
             ]}
           />
-          <TextInput
+          <PageInput
             accessibilityLabel={insightText("To date")}
             value={to}
             onChangeText={setTo}
@@ -696,7 +696,7 @@ export function BusinessInsights({
         <>
           {listing && !detail && customerOffset === undefined && (
             <View style={{ gap: 10 }}>
-              <TextInput
+              <PageInput
                 accessibilityLabel="Search reports"
                 placeholder="Search reports"
                 value={search}
@@ -1056,7 +1056,7 @@ export function BusinessInsights({
                                   ? " · " + visibleItems?.length + " matching"
                                   : "")}
                           </Text>
-                          <TextInput
+                          <PageInput
                             accessibilityLabel="Find a ranked item"
                             placeholder={
                               value.restaurant

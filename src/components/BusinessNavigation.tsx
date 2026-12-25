@@ -1,3 +1,4 @@
+import { FocusField, usePageKeyboard } from "./PageInput";
 import type { ActivityReport } from "./TodayActivity";
 import { CombinedSales } from "./CombinedSales";
 import { branchHint, restoredBranch } from "../domain/branchHint";
@@ -168,6 +169,7 @@ function Page({
   const scroll = useRef<ScrollView>(null),
     focused = useRef(false),
     binding = useRef(refresh);
+  const keyboard = usePageKeyboard(scroll);
   binding.current = refresh;
   useScrollToTop(scroll);
   useFocusEffect(
@@ -179,6 +181,15 @@ function Page({
   return (
     <ScrollView
       ref={scroll}
+      automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+      scrollEventThrottle={16}
+      onScroll={
+        Platform.OS === "android"
+          ? (e) => {
+              keyboard.offset.current = e.nativeEvent.contentOffset.y;
+            }
+          : undefined
+      }
       style={{
         flex: 1,
         marginTop: top ? insets.top : 0,
@@ -187,7 +198,7 @@ function Page({
       contentContainerStyle={{
         paddingHorizontal: 22,
         paddingTop: 22,
-        paddingBottom: 30,
+        paddingBottom: 30 + keyboard.padding,
         gap: 16,
       }}
       keyboardShouldPersistTaps="handled"
@@ -202,7 +213,9 @@ function Page({
         />
       }
     >
-      <ReviewScroll.Provider value={scroll}>{children}</ReviewScroll.Provider>
+      <FocusField.Provider value={keyboard.focus}>
+        <ReviewScroll.Provider value={scroll}>{children}</ReviewScroll.Provider>
+      </FocusField.Provider>
     </ScrollView>
   );
 }
