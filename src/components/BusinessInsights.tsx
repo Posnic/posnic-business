@@ -24,7 +24,10 @@ import {
   type ReportPeriod,
   type ReportRange,
 } from "../domain/reportPeriod";
-import { type BusinessInsights as Report } from "../domain/businessInsights";
+import {
+  appendCustomerItems,
+  type BusinessInsights as Report,
+} from "../domain/businessInsights";
 import { formatMoney } from "../domain/money";
 import { formatStockQuantity } from "../domain/quantity";
 import { branchDay } from "../domain/preparedOverview";
@@ -84,7 +87,10 @@ export function BusinessInsights({
     [validation, setValidation] = useState("");
   const [data, setData] = useState<{
       key: string;
-      value: Report & { customerAvailable: boolean };
+      value: Report & {
+        customerAvailable: boolean;
+        customerItemPaging: boolean;
+      };
       expires: number;
     } | null>(null),
     [busy, setBusy] = useState(false),
@@ -193,6 +199,64 @@ export function BusinessInsights({
       if (run === generation.current) setBusy(false);
     }
   }, [key]);
+  async function moreItems(id: string, itemOffset: number) {
+    if (
+      busy ||
+      !data ||
+      data.key !== key ||
+      !data.value.customers ||
+      !data.value.customerItemPaging ||
+      !selected ||
+      customerOffset === undefined ||
+      Date.now() >= data.expires
+    )
+      return;
+    const request = new AbortController();
+    controller.current?.abort();
+    controller.current = request;
+    const run = ++generation.current;
+    setBusy(true);
+    try {
+      const page = await createReportingClient(
+        credential.origin,
+        credential.token,
+        { fetcher: businessFetch, signal: request.signal },
+      ).insights(context, selected.id, range, customerOffset, true, itemOffset);
+      if (
+        request.signal.aborted ||
+        run !== generation.current ||
+        Date.now() >= data.expires
+      )
+        return;
+      if (
+        !page.customers ||
+        page.from !== data.value.from ||
+        page.to !== data.value.to ||
+        page.bills !== data.value.bills ||
+        page.billedSalesMinor !== data.value.billedSalesMinor ||
+        page.refundsMinor !== data.value.refundsMinor
+      )
+        throw Error("Report changed");
+      const customers = appendCustomerItems(
+        data.value.customers,
+        page.customers,
+        id,
+      );
+      setData({ ...data, value: { ...data.value, customers } });
+    } catch (e) {
+      if (request.signal.aborted || run !== generation.current) return;
+      setData(null);
+      if (
+        e instanceof ConnectionError &&
+        ["accessChanged", "signInRequired"].includes(e.problem)
+      )
+        lost.current();
+      else
+        setError("Customer items could not be verified. Refresh the report.");
+    } finally {
+      if (run === generation.current) setBusy(false);
+    }
+  }
   useEffect(() => {
     void load();
     return () => {
@@ -666,6 +730,8 @@ export function BusinessInsights({
             <CustomerSalesReport
               backLabel={listing ? "Back to reports" : "Back to sales"}
               sales={value.customers}
+              busy={busy}
+              moreItems={value.customerItemPaging ? moreItems : undefined}
               money={money}
               offset={customerOffset}
               changePage={showCustomers}

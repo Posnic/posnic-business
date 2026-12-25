@@ -14,6 +14,8 @@ import type { CustomerSales } from "../domain/businessInsights";
 type Row = CustomerSales["rows"][number];
 export function CustomerSalesReport({
   sales,
+  moreItems,
+  busy,
   money,
   offset,
   changePage,
@@ -21,6 +23,8 @@ export function CustomerSalesReport({
   backLabel,
 }: {
   sales: CustomerSales;
+  busy: boolean;
+  moreItems?: (id: string, offset: number) => Promise<void>;
   money: (n: number) => string;
   offset: number;
   changePage: (n: number) => void;
@@ -94,7 +98,8 @@ export function CustomerSalesReport({
           </Text>
           {selected.itemCount > selected.items.length && (
             <Text style={text}>
-              Top {selected.items.length} of {selected.itemCount} items
+              {moreItems ? "Showing" : "Top"} {selected.items.length} of{" "}
+              {selected.itemCount} items
             </Text>
           )}
           {!selected.items.length && (
@@ -127,6 +132,14 @@ export function CustomerSalesReport({
               )}
             </View>
           ))}
+          {moreItems && selected.itemCount > selected.items.length && (
+            <Button
+              secondary
+              disabled={busy}
+              label={busy ? "Loading items…" : "Load more purchases"}
+              onPress={() => void moreItems(selected.id, selected.items.length)}
+            />
+          )}
         </Card>
       </>
     );
@@ -173,7 +186,9 @@ export function CustomerSalesReport({
         )}
         {(sales.customerCount > 20 || rows.some((r) => r.itemCount > 20)) && (
           <Text style={text}>
-            Search covers this page and the top 20 items per customer.
+            {moreItems
+              ? "Search covers loaded items on this page. Open a customer to load more."
+              : "Search covers this page and the top 20 items per customer."}
           </Text>
         )}
         {matches.length === 0 && !!rows.length && (

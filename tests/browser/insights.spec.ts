@@ -56,7 +56,12 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
           : {}),
         insightReporting: "bounded-insights-v1",
         ...(customerEnabled && url.searchParams.has("customers")
-          ? { customerReporting: "customer-sales-v1" }
+          ? {
+              customerReporting: "customer-sales-v1",
+              ...(url.searchParams.get("customerItems") === "1"
+                ? { customerItemPaging: "customer-items-v1" }
+                : {}),
+            }
           : {}),
       };
     else if (path.endsWith("/requests"))
@@ -171,6 +176,15 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
       const from = url.searchParams.get("from") || "2026-01-01",
         to = url.searchParams.get("to") || "2026-10-14";
       const billed = from === to ? 50000 : 210000;
+      const more = url.searchParams.get("customerItemOffset") === "20";
+      const bonus = (n: number) => ({
+        itemId: "extra" + n,
+        name: "Bonus " + n,
+        billedSalesMinor: 0,
+        refundsMinor: 0,
+        salesAfterReturnsMinor: 0,
+        quantities: [{ unit: "box", soldMilli: 1000, returnedMilli: 0 }],
+      });
       result = {
         schemaVersion: 1,
         businessId,
@@ -240,6 +254,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
           ? {
               customers: {
                 customerCount: 1,
+                ...(more ? { itemOffset: 20 } : {}),
                 rows: [
                   {
                     id: "a".repeat(24),
@@ -248,19 +263,22 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
                     billedSalesMinor: billed - 5000,
                     refundsMinor: 0,
                     salesAfterReturnsMinor: billed - 5000,
-                    itemCount: 1,
-                    items: [
-                      {
-                        itemId: "tea",
-                        name: "Green tea",
-                        billedSalesMinor: billed - 5000,
-                        refundsMinor: 0,
-                        salesAfterReturnsMinor: billed - 5000,
-                        quantities: [
-                          { unit: "kg", soldMilli: 2500, returnedMilli: 0 },
+                    itemCount: 21,
+                    items: more
+                      ? [bonus(21)]
+                      : [
+                          {
+                            itemId: "tea",
+                            name: "Green tea",
+                            billedSalesMinor: billed - 5000,
+                            refundsMinor: 0,
+                            salesAfterReturnsMinor: billed - 5000,
+                            quantities: [
+                              { unit: "kg", soldMilli: 2500, returnedMilli: 0 },
+                            ],
+                          },
+                          ...Array.from({ length: 19 }, (_, i) => bonus(i + 2)),
                         ],
-                      },
-                    ],
                   },
                 ],
                 walkIn: {
@@ -271,18 +289,24 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
                   refundsMinor: 0,
                   salesAfterReturnsMinor: 5000,
                   itemCount: 1,
-                  items: [
-                    {
-                      itemId: "fish",
-                      name: "Fish",
-                      billedSalesMinor: 5000,
-                      refundsMinor: 0,
-                      salesAfterReturnsMinor: 5000,
-                      quantities: [
-                        { unit: "plate", soldMilli: 1000, returnedMilli: 0 },
+                  items: more
+                    ? []
+                    : [
+                        {
+                          itemId: "fish",
+                          name: "Fish",
+                          billedSalesMinor: 5000,
+                          refundsMinor: 0,
+                          salesAfterReturnsMinor: 5000,
+                          quantities: [
+                            {
+                              unit: "plate",
+                              soldMilli: 1000,
+                              returnedMilli: 0,
+                            },
+                          ],
+                        },
                       ],
-                    },
-                  ],
                 },
               },
             }
@@ -536,6 +560,14 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
       .getByRole("heading", { name: "River Market" })
       .scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath("customer.png") });
+    const loadPurchases = report.getByRole("button", {
+      name: "Load more purchases",
+    });
+    await loadPurchases.click();
+    await expect(report.getByText(/Bonus 21 ·/)).toBeVisible();
+    await expect(loadPurchases).toHaveCount(0);
+    expect(customerRequests[1]).toContain("customerItemOffset=20");
+    expect(customerRequests[1]).not.toMatch(/River|tea|Bonus|a{24}.*a{24}/);
     await report.getByRole("button", { name: "Back to customers" }).click();
     await expect(search).toHaveValue("tea");
     for (denial of [403, 404, 503]) {
@@ -562,7 +594,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
       "Customer sales are unavailable",
     );
     await expect(report.getByText(/River Market/)).toHaveCount(0);
-    expect(customerRequests).toHaveLength(7);
+    expect(customerRequests).toHaveLength(8);
     await report.getByRole("button", { name: "Back to sales" }).click();
     await expect(report.getByRole("button", { name: /Fish/ })).toBeVisible();
   } else await expect(customers).toHaveCount(0);

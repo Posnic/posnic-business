@@ -36,6 +36,7 @@ const customerRow = z
 const customers = z
   .object({
     customerCount: positive,
+    itemOffset: positive.optional(),
     rows: z.array(customerRow).max(20),
     walkIn: customerRow.nullable(),
   })
@@ -150,6 +151,7 @@ export function validateInsights(
   branchId: string,
   range: ReportRange | null,
   customerOffset?: number,
+  itemOffset = 0,
 ) {
   const value = insightsSchema.parse(input),
     branch = context.branches.find((b) => b.id === branchId);
@@ -187,7 +189,9 @@ export function validateInsights(
     if (
       customerOffset === undefined ||
       !canReadCustomerSales(context) ||
-      !validCustomerOffset(customerOffset)
+      !validCustomerOffset(customerOffset) ||
+      !validCustomerOffset(itemOffset) ||
+      (value.customers.itemOffset ?? 0) !== itemOffset
     )
       throw Error("Unexpected customer report");
     const { customerCount, rows, walkIn } = value.customers;
@@ -208,7 +212,8 @@ export function validateInsights(
       if (
         row.salesAfterReturnsMinor !==
           row.billedSalesMinor - row.refundsMinor ||
-        row.items.length !== Math.min(20, row.itemCount) ||
+        row.items.length !==
+          Math.min(20, Math.max(0, row.itemCount - itemOffset)) ||
         new Set(row.items.map((i) => i.itemId)).size !== row.items.length ||
         row.items.some(
           (i) =>
@@ -221,7 +226,9 @@ export function validateInsights(
         const total = sum(row.items.map((i) => i[field]));
         if (
           total > BigInt(row[field]) ||
-          (row.itemCount <= 20 && total !== BigInt(row[field]))
+          (itemOffset === 0 &&
+            row.itemCount <= 20 &&
+            total !== BigInt(row[field]))
         )
           throw Error("Invalid customer item totals");
       }
@@ -298,4 +305,49 @@ export function validateInsights(
     if (row.salesAfterReturnsMinor !== row.billedSalesMinor - row.refundsMinor)
       throw Error("Invalid ranking totals");
   return value;
+}
+
+// Only extend the explicitly selected row. A changed ranking, changed totals or
+// repeated item means the user must refresh the original report.
+export function appendCustomerItems(
+  current: CustomerSales,
+  page: CustomerSales,
+  id: string,
+): CustomerSales {
+  const walk = id === "walk-in";
+  const index = current.rows.findIndex((r) => r.id === id);
+  const row = walk ? current.walkIn : current.rows[index];
+  const next = walk ? page.walkIn : page.rows[index];
+  if (
+    !row ||
+    !next ||
+    current.customerCount !== page.customerCount ||
+    next.id !== row.id ||
+    next.name !== row.name ||
+    next.itemCount !== row.itemCount ||
+    next.bills !== row.bills ||
+    next.billedSalesMinor !== row.billedSalesMinor ||
+    next.refundsMinor !== row.refundsMinor ||
+    next.salesAfterReturnsMinor !== row.salesAfterReturnsMinor ||
+    !next.items.length ||
+    page.itemOffset !== row.items.length ||
+    !validCustomerOffset(page.itemOffset) ||
+    next.items.length !== Math.min(20, row.itemCount - row.items.length)
+  )
+    throw Error("Customer report changed");
+  const items = [...row.items, ...next.items];
+  if (new Set(items.map((i) => i.itemId)).size !== items.length)
+    throw Error("Repeated customer items");
+  for (const field of ["billedSalesMinor", "refundsMinor"] as const) {
+    const sum = items.reduce((total, i) => total + BigInt(i[field]), 0n);
+    if (
+      sum > BigInt(row[field]) ||
+      (items.length === row.itemCount && sum !== BigInt(row[field]))
+    )
+      throw Error("Customer item totals changed");
+  }
+  const merged = { ...row, items };
+  return walk
+    ? { ...current, walkIn: merged }
+    : { ...current, rows: current.rows.map((r) => (r.id === id ? merged : r)) };
 }

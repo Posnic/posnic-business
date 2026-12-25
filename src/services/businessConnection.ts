@@ -58,6 +58,7 @@ const discoverySchema = z
     onlineOrders: z.literal("online-orders-v1").optional(),
     salesReporting: z.literal("receipt-history-v1").optional(),
     customerReporting: z.literal("customer-sales-v1").optional(),
+    customerItemPaging: z.literal("customer-items-v1").optional(),
     insightReporting: z.literal("bounded-insights-v1").optional(),
     stockReporting: z.literal("bounded-stock-v1").optional(),
     approvalAlerts: z.literal("inbox-approval-v1").optional(),
@@ -201,7 +202,10 @@ export async function discoverBusinessServer(
   if (options.insights) query.set("insights", "1");
   if (options.orders) query.set("orders", "1");
   if (options.sales) query.set("sales", "1");
-  if (options.customers) query.set("customers", "1");
+  if (options.customers) {
+    query.set("customers", "1");
+    query.set("customerItems", "1");
+  }
   if (options.approvals) query.set("approvals", "1");
   if (options.stock) query.set("stock", "1");
   if (options.stockAlerts) query.set("stockAlerts", "1");
@@ -294,8 +298,11 @@ export function createReportingClient(
       range: ReportRange | null,
       customerOffset?: number,
       probeCustomers = false,
+      itemOffset = 0,
     ) {
       const customers = customerOffset !== undefined;
+      if (!validCustomerOffset(itemOffset) || (!customers && itemOffset))
+        throw new ConnectionError("unsupported");
       if (
         customers &&
         (!canReadCustomerSales(context) || !validCustomerOffset(customerOffset))
@@ -312,6 +319,8 @@ export function createReportingClient(
         customers:
           customers || (probeCustomers && canReadCustomerSales(context)),
       });
+      if (itemOffset && discovery.customerItemPaging !== "customer-items-v1")
+        throw new ConnectionError("unsupported");
       if (customers && discovery.customerReporting !== "customer-sales-v1")
         throw new ConnectionError("unsupported");
       if (discovery.insightReporting !== "bounded-insights-v1")
@@ -322,6 +331,7 @@ export function createReportingClient(
         ...(customers
           ? {
               customers: "1",
+              ...(itemOffset ? { customerItemOffset: String(itemOffset) } : {}),
               ...(customerOffset
                 ? { customerOffset: String(customerOffset) }
                 : {}),
@@ -343,6 +353,7 @@ export function createReportingClient(
           // Confirm branch access before treating this as an optional report failure.
           query.delete("customers");
           query.delete("customerOffset");
+          query.delete("customerItemOffset");
           const ordinary = await readJson(
             origin,
             `/insights?${query}`,
@@ -361,11 +372,14 @@ export function createReportingClient(
           branchId,
           range,
           customerOffset,
+          itemOffset,
         );
         if (customers && !report.customers)
           throw Error("Missing customer report");
         return {
           ...report,
+          customerItemPaging:
+            discovery.customerItemPaging === "customer-items-v1",
           customerAvailable:
             discovery.customerReporting === "customer-sales-v1",
         };

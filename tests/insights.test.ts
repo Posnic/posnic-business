@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateInsightTranslations, insightText } from "../src/i18n/insights";
 import { translator } from "../src/i18n";
-import { validateInsights } from "../src/domain/businessInsights";
+import {
+  appendCustomerItems,
+  validateInsights,
+} from "../src/domain/businessInsights";
 import { type BusinessContext } from "../src/domain/contracts";
 test("new reporting and security labels exist for all bundled languages", () => {
   assert.equal(validateInsightTranslations().length, 17);
@@ -144,6 +147,54 @@ test("report contract binds the requested scope and reconciles hourly and tender
   );
   assert.throws(() =>
     validateInsights(customerReport, manager, "c", range, -20),
+  );
+  const extra = Array.from({ length: 20 }, (_, i) => ({
+    ...buyer.items[0]!,
+    itemId: String(i),
+    billedSalesMinor: 0,
+    salesAfterReturnsMinor: 0,
+  }));
+  const initial = {
+    ...buyer,
+    itemCount: 21,
+    items: [...buyer.items, ...extra.slice(0, 19)],
+  };
+  const first = { ...customers, rows: [initial] };
+  const tail = { ...buyer, itemCount: 21, items: extra.slice(19) };
+  const page = { ...customers, itemOffset: 20, rows: [tail] };
+  const next = { ...customerReport, customers: page };
+  const checked = validateInsights(next, manager, "c", range, 0, 20).customers!;
+  assert.throws(() => validateInsights(next, manager, "c", range, 0));
+  assert.throws(() =>
+    validateInsights(customerReport, manager, "c", range, 0, 20),
+  );
+  assert.equal(
+    appendCustomerItems(first, checked, buyer.id).rows[0]!.items.length,
+    21,
+  );
+  assert.equal(first.rows[0]!.items.length, 20);
+  for (const wrong of [
+    { ...tail, id: "b".repeat(24) },
+    { ...tail, bills: 99 },
+    { ...tail, items: extra.slice(0, 1) },
+    {
+      ...tail,
+      items: [
+        { ...extra[19]!, billedSalesMinor: 1, salesAfterReturnsMinor: 1 },
+      ],
+    },
+  ])
+    assert.throws(() =>
+      appendCustomerItems(first, { ...page, rows: [wrong] }, buyer.id),
+    );
+  const walk = "walk-in";
+  assert.equal(
+    appendCustomerItems(
+      { ...first, walkIn: { ...initial, id: walk } },
+      { ...page, walkIn: { ...tail, id: walk } },
+      walk,
+    ).walkIn?.items.length,
+    21,
   );
   const restaurant = {
     basis: "recorded-bill-table",
