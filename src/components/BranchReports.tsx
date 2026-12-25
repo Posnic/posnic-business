@@ -59,6 +59,7 @@ export function BranchReports(props: Props) {
         </Text>
         {props.stock ? (
           <>
+            <Text style={ink}>Exact item name, SKU or barcode</Text>
             <TextInput
               style={[
                 ink,
@@ -71,10 +72,9 @@ export function BranchReports(props: Props) {
               ]}
               maxLength={80}
               accessibilityLabel="Item or SKU across branches"
-              placeholder="Exact item, SKU or barcode"
+              accessibilityHint="Enter the exact item name, SKU or barcode."
               autoCorrect={false}
               autoCapitalize="none"
-              placeholderTextColor={dark ? "#aac2cc" : "#536774"}
               value={query}
               onChangeText={(s) => {
                 type(s);

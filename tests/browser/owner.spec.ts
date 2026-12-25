@@ -423,6 +423,8 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Back to orders");
   await page.getByRole("tab", { name: "Inventory", exact: true }).click();
   await page.getByLabel("Item or SKU across branches").fill("box");
+  await expect(page.getByText("Exact item name, SKU or barcode")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("stock-label.png") });
   await click("Compare stock levels");
   await click("Try BOX");
   await expect(page.getByText(/BOX .*on hand/)).toHaveCount(3);
