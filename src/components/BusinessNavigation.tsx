@@ -718,6 +718,34 @@ function Insights() {
   const focused = useIsFocused();
   const model = useModel(),
     [refresh, setRefresh] = useState<RefreshBinding>(null);
+  // Keep only report keys in memory, never report data or customer details.
+  const [favorites, setFavorites] = useState<Map<string, string[]>>(
+    () => new Map(),
+  );
+  const scope = ownerPilot
+    ? branchHint(
+        model.credential,
+        model.context,
+        model.branch ??
+          (model.context.branches.length === 1
+            ? (model.context.branches[0]?.id ?? null)
+            : null),
+      )
+    : null;
+  const toggleFavorite = (key: string) => {
+    if (!scope) return;
+    setFavorites((previous) => {
+      const next = new Map(previous);
+      const current = previous.get(scope) ?? [];
+      next.set(
+        scope,
+        current.includes(key)
+          ? current.filter((item) => item !== key)
+          : [key, ...current],
+      );
+      return next;
+    });
+  };
   return (
     <Page top refresh={refresh}>
       <Heading>{ownerPilot ? "Reports" : t("insights")}</Heading>
@@ -755,6 +783,8 @@ function Insights() {
                   ? route.params?.activity?.section
                   : undefined
               }
+              favorites={scope ? favorites.get(scope) : undefined}
+              toggleFavorite={scope ? toggleFavorite : undefined}
               directory={ownerPilot && !route.params?.period}
               initialPeriod={route.params?.period}
               credential={model.credential}

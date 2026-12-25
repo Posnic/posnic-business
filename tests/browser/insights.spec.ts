@@ -652,6 +652,13 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     const input = page.getByLabel("Search reports");
     await expect(input).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("reports.png") });
+    await press("Pin Item sales");
+    await expect(page.getByText("Pinned for this session")).toBeVisible();
+    await tab("Sales");
+    await tab("Reports");
+    await expect(
+      page.getByRole("button", { name: "Unpin Item sales", exact: true }),
+    ).toBeVisible();
     await input.fill("TeM sa");
     await expect(
       page.getByRole("button", { name: "Day-end report" }),
@@ -660,8 +667,14 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await expect(report.getByRole("button", { name: /Fish/ })).toBeVisible();
     await press("‹ All reports");
     await input.fill("");
+    await press("Unpin Item sales");
+    await expect(page.getByText("Pinned for this session")).toHaveCount(0);
+    await press("Pin Day-end report");
     await press("More dates");
     await press("This week");
+    await expect(
+      page.getByRole("button", { name: "Unpin Day-end report" }),
+    ).toHaveCount(0);
     await press("Restaurant performance");
     await expect(
       report.getByText("Table performance", { exact: true }),

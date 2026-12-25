@@ -59,6 +59,8 @@ type Props = {
   onRefreshBinding: (binding: RefreshBinding) => void;
   activity?: (section: ActivityReport) => void;
   initialSection?: ActivityReport;
+  favorites?: string[];
+  toggleFavorite?: (key: string) => void;
   directory?: boolean;
   initialPeriod?: ReportPeriod;
 };
@@ -70,6 +72,8 @@ export function BusinessInsights({
   onRefreshBinding,
   activity,
   initialSection,
+  favorites = [],
+  toggleFavorite,
   directory = false,
   initialPeriod = "today",
 }: Props) {
@@ -327,7 +331,7 @@ export function BusinessInsights({
       </Text>
     </View>
   );
-  const entries = [
+  const eligible = [
     ["overview", "Sales overview", "Net sales, bills and sales breakdown"],
     ...(range && range.from === range.to
       ? [["day-end", "Day-end report", "Sales, returns and payment totals"]]
@@ -370,6 +374,11 @@ export function BusinessInsights({
   ].filter((row) =>
     row.join(" ").toLowerCase().includes(search.trim().toLowerCase()),
   );
+  const pinned = eligible.filter(([key]) => favorites.includes(key!));
+  const entries = [
+    ...pinned,
+    ...eligible.filter(([key]) => !favorites.includes(key!)),
+  ];
   const choose = (p: ReportPeriod) => {
     if (customerOffset !== undefined) showCustomers(0);
     if (section === "restaurant" && p !== period) openSection(null);
@@ -668,46 +677,108 @@ export function BusinessInsights({
                 }}
               >
                 {entries.map(([key, title, caption], i) => (
-                  <Pressable
-                    key={key}
-                    accessibilityRole="button"
-                    accessibilityLabel={title}
-                    accessibilityHint={caption}
-                    onPress={() => {
-                      if (key === "customers") showCustomers(0);
-                      else if (key === "day-end" || key === "adjustments")
-                        setDetail(key);
-                      else openSection(key!);
-                    }}
-                    style={({ pressed }) => ({
-                      opacity: pressed ? 0.6 : 1,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      padding: 15,
-                      gap: 12,
-                      borderTopWidth: i ? 1 : 0,
-                      borderColor: dark ? "#36505e" : "#e5ebf0",
-                    })}
-                  >
-                    <View style={{ flex: 1 }}>
+                  <React.Fragment key={key}>
+                    {pinned.length > 0 && (i === 0 || i === pinned.length) && (
                       <Text
-                        style={[style, { fontWeight: "700", fontSize: 17 }]}
-                      >
-                        {title}
-                      </Text>
-                      <Text
+                        accessibilityRole="header"
                         style={[
                           style,
-                          { fontSize: 14, color: dark ? "#afc1cb" : "#566a77" },
+                          {
+                            paddingHorizontal: 15,
+                            paddingTop: 14,
+                            fontWeight: "700",
+                          },
                         ]}
                       >
-                        {caption}
+                        {i === 0 ? "Pinned for this session" : "Other reports"}
                       </Text>
+                    )}
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        borderTopWidth: i && i !== pinned.length ? 1 : 0,
+                        borderColor: dark ? "#36505e" : "#e5ebf0",
+                      }}
+                    >
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={title}
+                        accessibilityHint={caption}
+                        onPress={() => {
+                          if (key === "customers") showCustomers(0);
+                          else if (key === "day-end" || key === "adjustments")
+                            setDetail(key);
+                          else openSection(key!);
+                        }}
+                        style={({ pressed }) => ({
+                          opacity: pressed ? 0.6 : 1,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          padding: 15,
+                          gap: 12,
+                          flex: 1,
+                        })}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[style, { fontWeight: "700", fontSize: 17 }]}
+                          >
+                            {title}
+                          </Text>
+                          <Text
+                            style={[
+                              style,
+                              {
+                                fontSize: 14,
+                                color: dark ? "#afc1cb" : "#566a77",
+                              },
+                            ]}
+                          >
+                            {caption}
+                          </Text>
+                        </View>
+                        <Text
+                          accessible={false}
+                          style={[style, { fontSize: 22 }]}
+                        >
+                          ›
+                        </Text>
+                      </Pressable>
+                      {toggleFavorite && key && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            (favorites.includes(key) ? "Unpin " : "Pin ") +
+                            title
+                          }
+                          accessibilityHint="Keep frequent reports first for this branch during this session"
+                          accessibilityState={{
+                            selected: favorites.includes(key),
+                          }}
+                          onPress={() => toggleFavorite(key)}
+                          style={({ pressed }) => ({
+                            minWidth: 48,
+                            minHeight: 48,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            marginEnd: 4,
+                            opacity: pressed ? 0.6 : 1,
+                          })}
+                        >
+                          <Text
+                            accessible={false}
+                            style={{
+                              fontSize: 24,
+                              color: dark ? "#83dec6" : "#11664f",
+                            }}
+                          >
+                            {favorites.includes(key) ? "★" : "☆"}
+                          </Text>
+                        </Pressable>
+                      )}
                     </View>
-                    <Text accessible={false} style={[style, { fontSize: 22 }]}>
-                      ›
-                    </Text>
-                  </Pressable>
+                  </React.Fragment>
                 ))}
                 {!entries.length && (
                   <Text style={[style, { padding: 16 }]}>
