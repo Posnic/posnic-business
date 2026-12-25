@@ -163,12 +163,13 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
       ) {
         const day = to ?? localDay(0);
         const scope = { ...base, to: day };
+        const refund = branchId === "south" ? 1000 : 0;
         const receipt = {
           id: "b".repeat(24),
           number: "Issued-" + branchId,
           date: day + "T01:00:00.000Z",
-          billedSalesMinor: net,
-          refundsMinor: 0,
+          billedSalesMinor: net + refund,
+          refundsMinor: refund,
         };
         await route.fulfill({
           json: path.endsWith("/sales")
@@ -189,7 +190,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
                 items: null,
                 discounts: null,
                 payments: null,
-                returns: { amountMinor: 0, transactions: 0 },
+                returns: { amountMinor: refund, transactions: refund ? 1 : 0 },
                 salesAfterReturnsMinor: net,
               },
         });
@@ -377,6 +378,13 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("All dates");
   await click("Yesterday");
   await expect(page.getByText(/^Bill Issued-/)).toHaveCount(3);
+  await click("With refunds");
+  await expect(page.getByText(/Refunds may be later/)).toBeVisible();
+  await expect(page.getByText("Showing 1 of 3 loaded bills")).toBeVisible();
+  await expect(page.getByText(/Incomplete history/)).toBeVisible();
+  await expect(page.getByText(/Refunded .*10.00/)).toBeVisible();
+  await page.getByLabel("Search loaded receipts").fill("nOr");
+  await expect(page.getByText("No matches in loaded bills.")).toBeVisible();
   await page.getByLabel("Search loaded receipts").fill("oUt");
   await expect(page.getByText(/^Bill Issued-/)).toHaveCount(1);
   await page.getByText("Bill Issued-south", { exact: true }).click();
@@ -384,6 +392,10 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(page.getByText(/40\.00/).first()).toBeVisible();
   await click("Back to sales");
   await expect(page.getByLabel("Search loaded receipts")).toHaveValue("oUt");
+  await page.getByLabel("Search loaded receipts").fill("");
+  await expect(page.getByText("Showing 1 of 3 loaded bills")).toBeVisible();
+  await click("All bills");
+  await expect(page.getByText(/^Bill Issued-/)).toHaveCount(3);
   await click("Back to Sales");
   await page.getByRole("tab", { name: "Reports", exact: true }).click();
   await expect(page.getByText(/Net sales .*110.*2 branches/)).toBeVisible();

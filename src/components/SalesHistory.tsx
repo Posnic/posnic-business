@@ -49,6 +49,35 @@ type Props = {
   onAccessLost: () => void;
   close: () => void;
 };
+export function BillFilter({
+  withRefunds,
+  setWithRefunds,
+}: {
+  withRefunds: boolean;
+  setWithRefunds: (value: boolean) => void;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 6,
+      }}
+    >
+      <Button
+        label="All bills"
+        selected={!withRefunds}
+        onPress={() => setWithRefunds(false)}
+      />
+      <Button
+        label="With refunds"
+        selected={withRefunds}
+        onPress={() => setWithRefunds(true)}
+      />
+    </View>
+  );
+}
+
 export function ReceiptSearch({
   query,
   search,
@@ -514,24 +543,10 @@ function History({
                       kind={orders ? "order" : "bill"}
                     />
                     {!orders && (
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          gap: 6,
-                        }}
-                      >
-                        <Button
-                          label="All bills"
-                          selected={!withRefunds}
-                          onPress={() => setWithRefunds(false)}
-                        />
-                        <Button
-                          label="With refunds"
-                          selected={withRefunds}
-                          onPress={() => setWithRefunds(true)}
-                        />
-                      </View>
+                      <BillFilter
+                        withRefunds={withRefunds}
+                        setWithRefunds={setWithRefunds}
+                      />
                     )}
                     {!orders && (!!term || withRefunds) && (
                       <Text accessibilityLiveRegion="polite" style={ink}>

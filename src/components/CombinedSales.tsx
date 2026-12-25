@@ -26,7 +26,12 @@ import {
   createReportingClient,
 } from "../services/businessConnection";
 import { businessFetch } from "../platform/network";
-import { ReceiptSearch, SaleDates, SalesHistory } from "./SalesHistory";
+import {
+  BillFilter,
+  ReceiptSearch,
+  SaleDates,
+  SalesHistory,
+} from "./SalesHistory";
 import { Button } from "./ui";
 type Props = Pick<
   React.ComponentProps<typeof SalesHistory>,
@@ -73,6 +78,7 @@ function List({
   const [feed, setFeed] = useState<Feed>();
   const [pending, busy] = useState(true);
   const [message, warn] = useState("");
+  const [withRefunds, setWithRefunds] = useState(false);
   const [query, search] = useState("");
   const [detail, open] = useState<Entry>();
   const [epoch, reset] = useState(0);
@@ -85,6 +91,7 @@ function List({
         open(undefined);
         setFeed(undefined);
         search("");
+        setWithRefunds(false);
         busy(false);
         warn("Sales expired. Refresh to check current access.");
         if (Date.now() >= Date.parse(credential.expiresAt)) onAccessLost();
@@ -187,9 +194,12 @@ function List({
     };
   }, []);
   const term = query.trim().toLowerCase();
+  const filtering = !!term || withRefunds;
   const shown =
-    feed?.entries.filter(({ bill, branch }) =>
-      [bill.number, branch.name].some((x) => x.toLowerCase().includes(term)),
+    feed?.entries.filter(
+      ({ bill, branch }) =>
+        (!withRefunds || bill.refundsMinor > 0) &&
+        [bill.number, branch.name].some((x) => x.toLowerCase().includes(term)),
     ) ?? [];
   const missing = feed?.streams.filter((s) => s.missing) ?? [];
   const more = feed && hasMore(feed);
@@ -205,7 +215,8 @@ function List({
         keyExtractor={(e) => e.branch.id + ":" + e.bill.id}
         onEndReachedThreshold={0.3}
         onEndReached={() => {
-          if (more && !pending && !message && !term && !detail) void load(feed);
+          if (more && !pending && !message && !filtering && !detail)
+            void load(feed);
         }}
         ListHeaderComponent={
           <View style={{ gap: 10 }}>
@@ -224,10 +235,23 @@ function List({
               />
             </View>
             <ReceiptSearch query={query} search={search} kind="branch" />
+            <BillFilter
+              withRefunds={withRefunds}
+              setWithRefunds={setWithRefunds}
+            />
             <Text style={muted}>
-              Newest first · Branch local dates · {feed?.entries.length ?? 0}{" "}
-              loaded
+              {withRefunds
+                ? "Dates refer to when each branch issued the bill. Refunds may be later."
+                : "Newest first · Branch local dates"}
             </Text>
+            {feed && (
+              <Text accessibilityLiveRegion="polite" style={muted}>
+                {filtering ? "Showing " + shown.length + " of " : ""}
+                {feed.entries.length === 1
+                  ? "1 loaded bill"
+                  : feed.entries.length + " loaded bills"}
+              </Text>
+            )}
             {missing.length > 0 && (
               <Text accessibilityRole="alert" style={ink}>
                 Incomplete history · Unavailable branches:{" "}
@@ -315,8 +339,10 @@ function List({
                 <>
                   {!shown.length && missing.length < feed.streams.length && (
                     <Text style={ink}>
-                      {term
-                        ? "No match in loaded bills."
+                      {filtering
+                        ? more
+                          ? "No matches in loaded bills. Load older bills to search further."
+                          : "No matches in loaded bills."
                         : missing.length
                           ? "No bills in available branches."
                           : "No sales in this period."}
