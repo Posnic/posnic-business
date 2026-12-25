@@ -155,6 +155,34 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
         },
         orderTotalMinor: net,
       };
+      if (
+        path.includes("/sales") &&
+        url.searchParams.get("orders") !== "only"
+      ) {
+        const day = to ?? localDay(0);
+        const scope = { ...base, to: day };
+        const receipt = {
+          id: "b".repeat(24),
+          number: "Issued-" + branchId,
+          date: day + "T01:00:00.000Z",
+          billedSalesMinor: net,
+          refundsMinor: 0,
+        };
+        await route.fulfill({
+          json: path.endsWith("/sales")
+            ? { ...scope, rows: [receipt], nextCursor: null }
+            : {
+                ...scope,
+                receipt,
+                items: null,
+                discounts: null,
+                payments: null,
+                returns: { amountMinor: 0, transactions: 0 },
+                salesAfterReturnsMinor: net,
+              },
+        });
+        return;
+      }
       result = path.endsWith("/insights")
         ? {
             ...base,
@@ -299,6 +327,20 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(
     page.getByRole("button", { name: "All sales", exact: true }),
   ).toBeVisible();
+  await click("All sales");
+  await expect(page.getByText(/Incomplete history/)).toBeVisible();
+  await expect(page.getByText(/^Bill Issued-/)).toHaveCount(3);
+  await click("All dates");
+  await click("Yesterday");
+  await expect(page.getByText(/^Bill Issued-/)).toHaveCount(3);
+  await page.getByLabel("Search loaded receipts").fill("oUt");
+  await expect(page.getByText(/^Bill Issued-/)).toHaveCount(1);
+  await page.getByText("Bill Issued-south", { exact: true }).click();
+  await expect(page.getByText("Sale details", { exact: true })).toBeVisible();
+  await expect(page.getByText(/40\.00/).first()).toBeVisible();
+  await click("Back to sales");
+  await expect(page.getByLabel("Search loaded receipts")).toHaveValue("oUt");
+  await click("Back to Sales");
   await page.getByRole("tab", { name: "Reports", exact: true }).click();
   await expect(page.getByText(/Net sales .*110.*2 branches/)).toBeVisible();
   await click("Yesterday");

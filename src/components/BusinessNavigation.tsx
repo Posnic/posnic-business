@@ -1,3 +1,4 @@
+import { CombinedSales } from "./CombinedSales";
 import { branchHint, restoredBranch } from "../domain/branchHint";
 import { SalesHistory } from "./SalesHistory";
 import { canReadReceipts } from "../domain/receipts";
@@ -484,6 +485,49 @@ function Transactions() {
   const [orders, setOrders] = useState(false);
   const navigation =
     useNavigation<NativeStackScreenProps<Routes>["navigation"]>();
+  const [combined, showCombined] = useState(false);
+  useEffect(() => {
+    if (selected || !focused) showCombined(false);
+  }, [selected?.id, focused]);
+  if (focused && !selected && combined && canReadReceipts(model.context))
+    return (
+      <View
+        style={{
+          flex: 1,
+          paddingTop: insets.top,
+          backgroundColor: colors.background,
+        }}
+      >
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to Sales"
+              style={{
+                width: 44,
+                height: 44,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+              onPress={() => showCombined(false)}
+            >
+              <Ionicons name="arrow-back" color={colors.ink} size={24} />
+            </Pressable>
+            <Heading>All sales</Heading>
+          </View>
+          <Scope />
+        </View>
+        <CombinedSales
+          key={JSON.stringify([
+            model.generation,
+            model.context.branches.map((b) => b.id),
+          ])}
+          context={model.context}
+          credential={model.credential}
+          onAccessLost={model.onAccessLost}
+        />
+      </View>
+    );
   if (!focused) return null;
   if (!selected)
     return (
@@ -492,11 +536,9 @@ function Transactions() {
         <Scope />
         <MenuRow
           title="All sales"
-          detail="Choose a branch to browse its receipts and returns"
+          detail="Browse receipts and returns across all branches"
           icon="receipt-outline"
-          onPress={() =>
-            navigation.navigate("Branches", { destination: "scope" })
-          }
+          onPress={() => showCombined(true)}
         />
         <MenuRow
           title="Online orders"

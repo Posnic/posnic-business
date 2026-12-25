@@ -1,4 +1,4 @@
-import { reportRange } from "../domain/reportPeriod";
+import { reportRange, type ReportPeriod } from "../domain/reportPeriod";
 import React, { useState, useRef, useEffect } from "react";
 import {
   BackHandler,
@@ -88,15 +88,6 @@ function History({
   const dark = useColorScheme() === "dark";
   const ink = { color: dark ? "#eef5f6" : "#142f3c", fontSize: 16 };
   const bold = { ...ink, fontWeight: "700" as const, fontSize: 19 };
-  const [picker, setPicker] = useState(false);
-  const [from, setFrom] = useState(range?.from ?? "");
-  const [to, setTo] = useState(range?.to ?? "");
-  const [invalid, setInvalid] = useState(false);
-  const datesLabel = range
-    ? range.from === range.to
-      ? range.from
-      : range.from + " – " + range.to
-    : "All dates";
   const [rows, setRows] = useState<Receipt[]>([]);
   const [view, setView] = useState<
     "all" | "pending" | "delivery" | "pickup" | "dine_in" | "takeaway"
@@ -345,106 +336,6 @@ function History({
           : {}),
       }}
     >
-      {embedded && picker && (
-        <Modal
-          visible
-          transparent
-          animationType="fade"
-          onRequestClose={() => setPicker(false)}
-        >
-          <View
-            style={{
-              flex: 1,
-              backgroundColor: "#0006",
-              justifyContent: "center",
-              paddingHorizontal: 16,
-              paddingTop: insets.top + 12,
-              paddingBottom: insets.bottom + 12,
-            }}
-          >
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              style={{
-                flexGrow: 0,
-                backgroundColor: dark ? "#192d38" : "white",
-                borderRadius: 18,
-              }}
-              contentContainerStyle={{ padding: 18, gap: 12 }}
-            >
-              <Text accessibilityRole="header" style={bold}>
-                Sale dates
-              </Text>
-              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                {(
-                  [
-                    ["Today", "today"],
-                    ["Yesterday", "yesterday"],
-                    ["This week", "thisWeek"],
-                    ["This month", "thisMonth"],
-                    ["All dates", "all"],
-                  ] as const
-                ).map(([name, p]) => (
-                  <Button
-                    key={p}
-                    secondary
-                    label={name}
-                    onPress={() => {
-                      setPicker(false);
-                      pickDates(reportRange(p, branch.timezone));
-                    }}
-                  />
-                ))}
-              </View>
-              <Text style={ink}>Custom range · YYYY-MM-DD</Text>
-              {(["From date", "To date"] as const).map((name, i) => (
-                <View key={name} style={{ gap: 4 }}>
-                  <Text style={ink}>{name}</Text>
-                  <TextInput
-                    accessibilityLabel={name}
-                    placeholder={name}
-                    placeholderTextColor={dark ? "#afc1cb" : "#566a77"}
-                    value={i ? to : from}
-                    onChangeText={i ? setTo : setFrom}
-                    style={[
-                      ink,
-                      {
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: "#789",
-                        padding: 12,
-                        minHeight: 48,
-                      },
-                    ]}
-                  />
-                </View>
-              ))}
-              {invalid && (
-                <Text accessibilityRole="alert" style={ink}>
-                  Choose valid dates in order, ending today or earlier.
-                </Text>
-              )}
-              <Button
-                label="Apply dates"
-                onPress={() => {
-                  try {
-                    pickDates(
-                      reportRange("custom", branch.timezone, { from, to }),
-                    );
-                    setPicker(false);
-                  } catch {
-                    setInvalid(true);
-                  }
-                }}
-              />
-              <Button
-                secondary
-                label="Cancel"
-                onPress={() => setPicker(false)}
-              />
-            </ScrollView>
-          </View>
-        </Modal>
-      )}
       <View style={{ paddingVertical: 10, gap: 6 }}>
         {(!embedded || id) && (
           <View
@@ -575,16 +466,10 @@ function History({
                   </View>
                 )}
                 {embedded ? (
-                  <Button
-                    secondary
-                    label={datesLabel}
-                    onPress={() => {
-                      const today = reportRange("today", branch.timezone)!;
-                      setFrom(range?.from ?? today.from);
-                      setTo(range?.to ?? today.to);
-                      setInvalid(false);
-                      setPicker(true);
-                    }}
+                  <SaleDates
+                    range={range}
+                    zones={[branch.timezone]}
+                    onChange={(_, dates) => pickDates(dates)}
                   />
                 ) : (
                   range && (
@@ -759,5 +644,148 @@ function History({
     <Modal visible onRequestClose={back} animationType="none">
       {body}
     </Modal>
+  );
+}
+
+export function SaleDates({
+  range,
+  label,
+  zones,
+  onChange,
+}: {
+  range: ReportRange | null;
+  label?: string;
+  zones: string[];
+  onChange: (p: ReportPeriod, r: ReportRange | null) => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const dark = useColorScheme() === "dark";
+  const ink = { color: dark ? "#eef5f6" : "#142f3c", fontSize: 16 };
+  const bold = { ...ink, fontWeight: "700" as const, fontSize: 19 };
+  const [picker, setPicker] = useState(false);
+  const [from, setFrom] = useState(range?.from ?? "");
+  const [to, setTo] = useState(range?.to ?? "");
+  const [invalid, setInvalid] = useState(false);
+  const datesLabel = range
+    ? range.from === range.to
+      ? range.from
+      : range.from + " – " + range.to
+    : "All dates";
+  return (
+    <>
+      <Button
+        secondary
+        label={label ?? datesLabel}
+        onPress={() => {
+          const today = zones
+            .map((zone) => reportRange("today", zone)!)
+            .sort((a, b) => a.to.localeCompare(b.to))[0]!;
+          setFrom(range?.from ?? today.from);
+          setTo(range?.to ?? today.to);
+          setInvalid(false);
+          setPicker(true);
+        }}
+      />
+      {picker && (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => setPicker(false)}
+        >
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: "#0006",
+              justifyContent: "center",
+              paddingHorizontal: 16,
+              paddingTop: insets.top + 12,
+              paddingBottom: insets.bottom + 12,
+            }}
+          >
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              style={{
+                flexGrow: 0,
+                backgroundColor: dark ? "#192d38" : "white",
+                borderRadius: 18,
+              }}
+              contentContainerStyle={{ padding: 18, gap: 12 }}
+            >
+              <Text accessibilityRole="header" style={bold}>
+                Sale dates
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                {(
+                  [
+                    ["Today", "today"],
+                    ["Yesterday", "yesterday"],
+                    ["This week", "thisWeek"],
+                    ["This month", "thisMonth"],
+                    ["All dates", "all"],
+                  ] as const
+                ).map(([name, p]) => (
+                  <Button
+                    key={p}
+                    secondary
+                    label={name}
+                    onPress={() => {
+                      setPicker(false);
+                      onChange(p, reportRange(p, zones[0]!));
+                    }}
+                  />
+                ))}
+              </View>
+              <Text style={ink}>Custom range · YYYY-MM-DD</Text>
+              {(["From date", "To date"] as const).map((name, i) => (
+                <View key={name} style={{ gap: 4 }}>
+                  <Text style={ink}>{name}</Text>
+                  <TextInput
+                    accessibilityLabel={name}
+                    placeholder={name}
+                    placeholderTextColor={dark ? "#afc1cb" : "#566a77"}
+                    value={i ? to : from}
+                    onChangeText={i ? setTo : setFrom}
+                    style={[
+                      ink,
+                      {
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: "#789",
+                        padding: 12,
+                        minHeight: 48,
+                      },
+                    ]}
+                  />
+                </View>
+              ))}
+              {invalid && (
+                <Text accessibilityRole="alert" style={ink}>
+                  Choose valid dates in order, ending today or earlier.
+                </Text>
+              )}
+              <Button
+                label="Apply dates"
+                onPress={() => {
+                  try {
+                    for (const zone of zones)
+                      reportRange("custom", zone, { from, to });
+                    onChange("custom", { from, to });
+                    setPicker(false);
+                  } catch {
+                    setInvalid(true);
+                  }
+                }}
+              />
+              <Button
+                secondary
+                label="Cancel"
+                onPress={() => setPicker(false)}
+              />
+            </ScrollView>
+          </View>
+        </Modal>
+      )}
+    </>
   );
 }
