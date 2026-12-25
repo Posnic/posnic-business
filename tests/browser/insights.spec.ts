@@ -424,6 +424,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await expect(page.getByText("Awaiting approval · Unpaid")).toBeVisible();
     await click("Pickup");
     await expect(page.getByText("No matches in loaded orders.")).toBeVisible();
+    await expect(page.getByText(/0 awaiting approval/)).toBeVisible();
     await click("Delivery");
     await expect(page.getByText("Order Q-7", { exact: true })).toBeVisible();
     await click("Use report dates");

@@ -533,7 +533,10 @@ function History({
                           rows.length +
                           " loaded orders"}{" "}
                       ·{" "}
-                      {rows.filter((r) => r.online?.state === "pending").length}{" "}
+                      {
+                        shown.filter((r) => r.online?.state === "pending")
+                          .length
+                      }{" "}
                       awaiting approval
                     </Text>
                     <View
