@@ -397,24 +397,26 @@ function History({
               </View>
               <Text style={ink}>Custom range · YYYY-MM-DD</Text>
               {(["From date", "To date"] as const).map((name, i) => (
-                <TextInput
-                  key={name}
-                  accessibilityLabel={name}
-                  placeholder={name}
-                  placeholderTextColor={dark ? "#afc1cb" : "#566a77"}
-                  value={i ? to : from}
-                  onChangeText={i ? setTo : setFrom}
-                  style={[
-                    ink,
-                    {
-                      borderRadius: 10,
-                      borderWidth: 1,
-                      borderColor: "#789",
-                      padding: 12,
-                      minHeight: 48,
-                    },
-                  ]}
-                />
+                <View key={name} style={{ gap: 4 }}>
+                  <Text style={ink}>{name}</Text>
+                  <TextInput
+                    accessibilityLabel={name}
+                    placeholder={name}
+                    placeholderTextColor={dark ? "#afc1cb" : "#566a77"}
+                    value={i ? to : from}
+                    onChangeText={i ? setTo : setFrom}
+                    style={[
+                      ink,
+                      {
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: "#789",
+                        padding: 12,
+                        minHeight: 48,
+                      },
+                    ]}
+                  />
+                </View>
               ))}
               {invalid && (
                 <Text accessibilityRole="alert" style={ink}>

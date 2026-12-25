@@ -574,7 +574,6 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await expect(page.getByText("2 box × Black tea")).toBeVisible();
     await press("Back to orders");
     await tab("Reports");
-    await press("‹ All reports");
     const input = page.getByLabel("Search reports");
     await expect(input).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("reports.png") });

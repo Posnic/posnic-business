@@ -18,12 +18,14 @@ export function CustomerSalesReport({
   offset,
   changePage,
   leave,
+  backLabel,
 }: {
   sales: CustomerSales;
   money: (n: number) => string;
   offset: number;
   changePage: (n: number) => void;
   leave: () => void;
+  backLabel: string;
 }) {
   const [query, setQuery] = useState("");
   const [id, select] = useState<string | null>(null);
@@ -130,7 +132,7 @@ export function CustomerSalesReport({
     );
   return (
     <>
-      <Button label="Back to sales" secondary onPress={leave} />
+      <Button label={backLabel} secondary onPress={leave} />
       <Card>
         <Text accessibilityRole="header" style={title}>
           Sales by customer

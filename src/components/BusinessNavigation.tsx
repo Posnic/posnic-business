@@ -1,3 +1,4 @@
+import { branchHint, restoredBranch } from "../domain/branchHint";
 import { SalesHistory } from "./SalesHistory";
 import { canReadReceipts } from "../domain/receipts";
 import { reportRange } from "../domain/reportPeriod";
@@ -116,6 +117,7 @@ type Model = {
   onSignOut: () => void;
   security: React.ReactNode;
   canLock: boolean;
+  onLock: () => void;
   push: ReturnType<typeof usePushSettings>;
   generation: number;
   publisherChanged: () => void;
@@ -926,11 +928,7 @@ function More() {
             onPress={() => navigation.navigate("Security")}
           />
           {model.canLock && (
-            <Button
-              label={t("lockApp")}
-              secondary
-              onPress={model.onAccessLost}
-            />
+            <Button label={t("lockApp")} secondary onPress={model.onLock} />
           )}
         </>
       )}
@@ -1111,6 +1109,15 @@ function Home() {
         model.context.branches.length > 0 && (
           <Tab.Screen
             name="Insights"
+            listeners={({ navigation }) => ({
+              tabPress: (event) => {
+                event.preventDefault();
+                navigation.navigate("Insights", {
+                  period: undefined,
+                  orders: undefined,
+                });
+              },
+            })}
             component={Insights}
             options={{ title: t("insights") }}
           />
@@ -1290,6 +1297,8 @@ function NotificationPage({
   );
 }
 export function BusinessNavigation({
+  scopeHint,
+  onLock,
   credential,
   context,
   onAccessLost,
@@ -1300,12 +1309,20 @@ export function BusinessNavigation({
   inboxIntent,
   onInboxConsumed,
 }: Omit<Model, "branch" | "setBranch" | "generation" | "publisherChanged"> & {
+  scopeHint: React.MutableRefObject<string | null>;
   inboxIntent: number;
   onInboxConsumed: () => void;
 }) {
   useLocale();
-  const [branch, setBranch] = useState<string | null>(null),
+  const [branch, changeBranch] = useState<string | null>(() =>
+      ownerPilot
+        ? restoredBranch(credential, context, scopeHint.current)
+        : null,
+    ),
     [generation, setGeneration] = useState(0);
+  useEffect(() => {
+    if (ownerPilot) scopeHint.current = branchHint(credential, context, branch);
+  }, [branch, context, credential, scopeHint]);
   useShopWording(credential, context, branch, onAccessLost);
   const reducedMotion = useReducedMotion();
   const navigation = useNavigationContainerRef<Routes>(),
@@ -1324,7 +1341,8 @@ export function BusinessNavigation({
     credential,
     context,
     branch,
-    setBranch,
+    setBranch: changeBranch,
+    onLock,
     onAccessLost,
     onSignOut,
     security,

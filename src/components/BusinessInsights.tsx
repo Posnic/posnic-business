@@ -302,8 +302,7 @@ export function BusinessInsights({
   );
   const choose = (p: ReportPeriod) => {
     if (customerOffset !== undefined) showCustomers(0);
-    if (ownerPilot && section !== "overview" && customerOffset === undefined)
-      openSection(null);
+    if (section === "restaurant" && p !== period) openSection(null);
     setPeriod(p);
     setPicker(false);
     setDetail(null);
@@ -533,7 +532,7 @@ export function BusinessInsights({
         )}
       {customerOffset !== undefined && !value?.customers && (
         <Button
-          label="Back to sales"
+          label={listing ? "Back to reports" : "Back to sales"}
           secondary
           onPress={() => showCustomers(undefined)}
         />
@@ -640,6 +639,7 @@ export function BusinessInsights({
           )}
           {customerOffset !== undefined && value.customers && (
             <CustomerSalesReport
+              backLabel={listing ? "Back to reports" : "Back to sales"}
               sales={value.customers}
               money={money}
               offset={customerOffset}
