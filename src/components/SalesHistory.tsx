@@ -1,7 +1,9 @@
+import { Ionicons } from "@expo/vector-icons";
 import { reportRange, type ReportPeriod } from "../domain/reportPeriod";
 import React, { useState, useRef, useEffect } from "react";
 import {
   BackHandler,
+  Keyboard,
   FlatList,
   TextInput,
   Modal,
@@ -47,6 +49,78 @@ type Props = {
   onAccessLost: () => void;
   close: () => void;
 };
+export function ReceiptSearch({
+  query,
+  search,
+  kind,
+}: {
+  query: string;
+  search: (value: string) => void;
+  kind: "branch" | "order" | "bill";
+}) {
+  const dark = useColorScheme() === "dark";
+  const label =
+    kind === "branch"
+      ? "Search loaded receipts"
+      : kind === "bill"
+        ? "Search loaded bills"
+        : "Search loaded orders";
+  const muted = dark ? "#b5c9d1" : "#485f6b";
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        borderColor: muted,
+        borderWidth: 1,
+        borderRadius: 10,
+        paddingStart: 10,
+      }}
+    >
+      <Ionicons name="search-outline" size={18} color={muted} />
+      <TextInput
+        accessibilityLabel={label}
+        placeholder={
+          kind === "branch"
+            ? "Find loaded bill or branch"
+            : kind === "order"
+              ? "Find loaded order number"
+              : "Find loaded bill number"
+        }
+        placeholderTextColor={muted}
+        autoCorrect={false}
+        autoCapitalize="none"
+        maxLength={128}
+        returnKeyType="search"
+        value={query}
+        onChangeText={search}
+        style={{
+          color: dark ? "#f3f7fa" : "#142f3c",
+          fontSize: 16,
+          flex: 1,
+          minWidth: 0,
+          padding: 10,
+          minHeight: 44,
+        }}
+      />
+      {!!query && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
+          onPress={() => search("")}
+          style={{
+            minWidth: 44,
+            minHeight: 44,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Ionicons name="close-circle" size={21} color={muted} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
 export function SalesHistory(props: Props) {
   const [filter, setFilter] = useState(!!props.initialId);
   const [dates, setDates] = useState<ReportRange | null>(null);
@@ -92,12 +166,15 @@ function History({
   const [view, setView] = useState<
     "all" | "pending" | "delivery" | "pickup" | "dine_in" | "takeaway"
   >("all");
+  const [query, search] = useState("");
+  const term = query.trim().toLowerCase();
   const shown = rows.filter(
     (r) =>
-      view === "all" ||
-      (view === "pending"
-        ? r.online?.state === "pending"
-        : r.online?.fulfilment === view),
+      r.number.toLowerCase().includes(term) &&
+      (view === "all" ||
+        (view === "pending"
+          ? r.online?.state === "pending"
+          : r.online?.fulfilment === view)),
   );
   const [cursor, setCursor] = useState<string | null>(null);
   const [id, select] = useState<string>();
@@ -274,6 +351,7 @@ function History({
       () => {
         cancel();
         setRows([]);
+        search("");
         setOrder(undefined);
         setSale(undefined);
         select(undefined);
@@ -319,6 +397,7 @@ function History({
     });
     return () => handler.remove();
   });
+  const hasScope = embedded && context.branches.length > 1;
   const body = (
     <Frame
       accessibilityViewIsModal={!embedded}
@@ -336,7 +415,7 @@ function History({
           : {}),
       }}
     >
-      <View style={{ paddingVertical: 10, gap: 6 }}>
+      <View style={{ paddingVertical: hasScope && !id ? 5 : 10, gap: 6 }}>
         {(!embedded || id) && (
           <View
             style={{
@@ -371,27 +450,32 @@ function History({
             />
           </View>
         )}
-        <Text style={ink}>
-          {branch.name} · {branch.timezone}
-        </Text>
+        {(!hasScope || id) && (
+          <Text style={ink}>
+            {branch.name} · {branch.timezone}
+          </Text>
+        )}
       </View>
       <View style={{ flex: 1, display: id ? "none" : "flex" }}>
         <FlatList
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
           data={shown}
           keyExtractor={(r) => r.id}
           contentContainerStyle={{ paddingBottom: 32 }}
           onEndReachedThreshold={0.35}
           onEndReached={() => {
-            if (view === "all" && cursor && !pending && !error)
+            if (!term && view === "all" && cursor && !pending && !error)
               void load(undefined, cursor);
           }}
           ListHeaderComponent={
             <View style={{ gap: 10, paddingBottom: 10 }}>
               {embedded ? (
                 <Text style={[ink, { fontSize: 13, lineHeight: 19 }]}>
+                  {hasScope ? branch.timezone + " · " : ""}Newest first{"\n"}
                   {orders
-                    ? "Newest first · Check payment before counting orders as sales."
-                    : "Newest first · Refunds include later returns. Unsynced bills may be missing."}
+                    ? "Check payment before counting a sale."
+                    : "Includes later refunds. Unsynced bills may be missing."}
                 </Text>
               ) : (
                 <>
@@ -412,10 +496,43 @@ function History({
                 </>
               )}
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {embedded && (rows.length > 0 || !!query) && (
+                  <View style={{ width: "100%", gap: 6 }}>
+                    <ReceiptSearch
+                      query={query}
+                      search={search}
+                      kind={orders ? "order" : "bill"}
+                    />
+                    {!orders && !!term && (
+                      <Text accessibilityLiveRegion="polite" style={ink}>
+                        {shown.length
+                          ? "Showing " +
+                            shown.length +
+                            " of " +
+                            rows.length +
+                            " loaded bills"
+                          : "No matches in loaded bills."}
+                      </Text>
+                    )}
+                    {!!term && !!cursor && !pending && !error && (
+                      <Text style={ink}>
+                        Load older {orders ? "orders" : "sales"} to search
+                        further.
+                      </Text>
+                    )}
+                  </View>
+                )}
                 {orders && rows.length > 0 && (
                   <View style={{ gap: 8, width: "100%" }}>
                     <Text style={ink}>
-                      Showing {shown.length} of {rows.length} loaded orders ·{" "}
+                      {embedded
+                        ? shown.length + " / " + rows.length + " loaded"
+                        : "Showing " +
+                          shown.length +
+                          " of " +
+                          rows.length +
+                          " loaded orders"}{" "}
+                      ·{" "}
                       {rows.filter((r) => r.online?.state === "pending").length}{" "}
                       awaiting approval
                     </Text>
@@ -500,7 +617,10 @@ function History({
             <Pressable
               accessibilityRole="button"
               disabled={pending}
-              onPress={() => void load(r.id)}
+              onPress={() => {
+                Keyboard.dismiss();
+                void load(r.id);
+              }}
               style={({ pressed }) => ({
                 paddingVertical: 14,
                 gap: 5,

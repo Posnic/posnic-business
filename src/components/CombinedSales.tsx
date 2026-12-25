@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from "react";
 import {
   View,
   Text,
-  TextInput,
   FlatList,
   Keyboard,
   Pressable,
@@ -27,7 +26,7 @@ import {
   createReportingClient,
 } from "../services/businessConnection";
 import { businessFetch } from "../platform/network";
-import { SaleDates, SalesHistory } from "./SalesHistory";
+import { ReceiptSearch, SaleDates, SalesHistory } from "./SalesHistory";
 import { Button } from "./ui";
 type Props = Pick<
   React.ComponentProps<typeof SalesHistory>,
@@ -224,21 +223,7 @@ function List({
                 onPress={() => void load()}
               />
             </View>
-            <TextInput
-              accessibilityLabel="Search loaded receipts"
-              placeholder="Find loaded bill or branch"
-              placeholderTextColor={muted.color}
-              value={query}
-              onChangeText={search}
-              style={{
-                ...ink,
-                borderColor: muted.color,
-                borderWidth: 1,
-                borderRadius: 10,
-                padding: 10,
-                minHeight: 46,
-              }}
-            />
+            <ReceiptSearch query={query} search={search} kind="branch" />
             <Text style={muted}>
               Newest first · Branch local dates · {feed?.entries.length ?? 0}{" "}
               loaded

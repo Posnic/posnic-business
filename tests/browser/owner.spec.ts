@@ -34,6 +34,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
       currencyDigits: r.precision,
     })),
   };
+  let branchSearch = false;
   let received = 0,
     posts = 0;
   const detail = () => ({
@@ -114,7 +115,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
     else if (path.endsWith("/insights") || path.includes("/sales")) {
       const branchId = url.searchParams.get("branchId")!,
         from = url.searchParams.get("from")!,
-        to = url.searchParams.get("to")!;
+        to = url.searchParams.get("to") ?? localDay(0);
       if (branchId.startsWith("extra")) {
         await route.fulfill({ status: 503, json: {} });
         return;
@@ -171,7 +172,17 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
         };
         await route.fulfill({
           json: path.endsWith("/sales")
-            ? { ...scope, rows: [receipt], nextCursor: null }
+            ? branchSearch && !url.searchParams.has("cursor")
+              ? {
+                  ...scope,
+                  rows: Array.from({ length: 20 }, (_, i) => ({
+                    ...receipt,
+                    id: (255 - i).toString(16).padEnd(24, "0"),
+                    number: "New-" + i,
+                  })),
+                  nextCursor: "older",
+                }
+              : { ...scope, rows: [receipt], nextCursor: null }
             : {
                 ...scope,
                 receipt,
@@ -483,6 +494,43 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(
     page.getByRole("tab", { name: "Sales", exact: true }),
   ).toBeVisible();
+  branchSearch = true;
+  await page.getByRole("tab", { name: "Sales", exact: true }).click();
+  const billSearch = page.getByLabel("Search loaded bills");
+  await billSearch.fill("SuEd-No");
+  await expect(page.getByText("No matches in loaded bills.")).toBeVisible();
+  await click("Load older sales");
+  await expect(page.getByText("Showing 1 of 21 loaded bills")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("bill-find.png") });
+  await page.getByText("Bill Issued-north", { exact: true }).click();
+  await expect(page.getByText("Sale details", { exact: true })).toBeVisible();
+  await click("Back to sales");
+  await expect(billSearch).toHaveValue("SuEd-No");
+  await click("Clear search");
+  await expect(page.getByText("Bill New-0", { exact: true })).toBeVisible();
+  await click("Online orders");
+  const orderSearch = page.getByLabel("Search loaded orders");
+  await expect(orderSearch).toHaveValue("");
+  await orderSearch.fill("eb-No");
+  await click("Delivery");
+  await expect(
+    page.getByText("Order Web-north", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Awaiting approval · Unpaid/)).toBeVisible();
+  const state = await page
+    .getByText(/Awaiting approval · Unpaid/)
+    .boundingBox();
+  const tabs = await page
+    .getByRole("tab", { name: "Home", exact: true })
+    .boundingBox();
+  expect(state && tabs && state.y + state.height <= tabs.y).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("order-find.png") });
+  await click("Pickup");
+  await expect(page.getByText("No matches in loaded orders.")).toBeVisible();
+  await click("All sales");
+  await expect(billSearch).toHaveValue("");
+  branchSearch = false;
+  await page.getByRole("tab", { name: "Home", exact: true }).click();
   await click("View register summary");
   await click("Hide register summary");
   await page.getByRole("button", { name: /Low stock.*1/i }).click();
