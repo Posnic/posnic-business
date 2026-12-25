@@ -523,9 +523,24 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Find by reference");
   await page.getByLabel("Transfer reference").fill("move");
   await click("Check transfer");
+  await page.setViewportSize({ width: 320, height: 580 });
   for (const amount of [4, 2]) {
     await page.getByLabel("BOX · accept").fill(String(amount));
     await click("Review receive");
+    await expect(page.getByText(/^Review receipt/)).toBeInViewport();
+    await expect(
+      page.getByText(
+        new RegExp(
+          "Accept " +
+            amount +
+            " · damaged 0 · remaining " +
+            (amount === 4 ? 2 : 0),
+        ),
+      ),
+    ).toBeInViewport();
+    await expect(
+      page.getByText(/Availability is checked at dispatch/),
+    ).toHaveCount(0);
     await click("Confirm receive");
     if (amount === 4) {
       await expect(page.getByText(/Outcome unknown/)).toBeVisible();

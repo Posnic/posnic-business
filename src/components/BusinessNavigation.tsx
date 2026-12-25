@@ -7,7 +7,7 @@ import { reportRange } from "../domain/reportPeriod";
 import { BranchReports } from "./BranchReports";
 import { OfferPreview } from "./OwnerReportCards";
 import { shortRef } from "../domain/owner";
-import { OwnerPanel } from "./OwnerPanel";
+import { OwnerPanel, ReviewScroll } from "./OwnerPanel";
 import { ownerPilot } from "../services/owner";
 import { insightText } from "../i18n/insights";
 import { useShopWording } from "./useShopWording";
@@ -202,7 +202,7 @@ function Page({
         />
       }
     >
-      {children}
+      <ReviewScroll.Provider value={scroll}>{children}</ReviewScroll.Provider>
     </ScrollView>
   );
 }

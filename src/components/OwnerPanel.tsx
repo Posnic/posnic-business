@@ -2,7 +2,15 @@ import { MovementHistory } from "./MovementHistory";
 import { formatStockQuantity } from "../domain/quantity";
 import type { Location } from "../domain/owner";
 import React, { useEffect, useState, useRef } from "react";
-import { AppState, Text, TextInput, View, useColorScheme } from "react-native";
+import {
+  Keyboard,
+  type ScrollView,
+  AppState,
+  Text,
+  TextInput,
+  View,
+  useColorScheme,
+} from "react-native";
 import { randomUUID } from "expo-crypto";
 import { Button, Card } from "./ui";
 import type { Credential } from "../services/sessionVault";
@@ -98,6 +106,9 @@ export function Field({
     </View>
   );
 }
+export const ReviewScroll =
+  React.createContext<React.RefObject<ScrollView | null> | null>(null);
+
 export function OwnerPanel(props: Props) {
   const [epoch, reload] = useState(0),
     [active, setActive] = useState(AppState.currentState !== "background");
@@ -537,6 +548,12 @@ function Inventory({
       () => pending.get(credential)?.get(id) ?? "",
     );
   const [transferView, showTransfers] = useState(Boolean(uncertain));
+  const scroll = React.useContext(ReviewScroll);
+  React.useLayoutEffect(() => {
+    if (!confirm) return;
+    Keyboard.dismiss();
+    scroll?.current?.scrollTo({ y: 0, animated: false });
+  }, [confirm, scroll]);
   const [manual, setManual] = useState(false);
   function hold(op: string) {
     const entries = pending.get(credential) ?? new Map<string, string>();
@@ -657,34 +674,52 @@ function Inventory({
     return (
       <Card>
         <Label>
-          {confirm === "hold" || confirm === "writeoff"
-            ? confirm + " · " + resolution
-            : confirm}{" "}
+          {confirm === "receive"
+            ? "Review receipt"
+            : confirm === "hold" || confirm === "writeoff"
+              ? confirm + " · " + resolution
+              : confirm}{" "}
           · {confirm === "request" ? reason : detail!.id}
         </Label>
         <Label>
           {name(confirm === "request" ? id : detail!.from)} →{" "}
           {name(confirm === "request" ? to : detail!.to)}
         </Label>
-        {(confirm === "request" ? lines : detail!.lines).map((l) => (
-          <Label key={l.sku}>
-            {l.sku} ·{" "}
-            {confirm === "receive"
-              ? "Accept " +
-                (counts[l.sku]?.quantity ?? 0) +
-                " · damaged " +
-                (counts[l.sku]?.damaged ?? 0)
-              : confirm === "writeoff" && "damaged" in l
-                ? "Write off " + l.damaged
-                : l.quantity}
-          </Label>
-        ))}
+        {confirm === "request"
+          ? lines.map((l) => (
+              <Label key={l.sku}>
+                {l.sku} · {l.quantity}
+              </Label>
+            ))
+          : detail!.lines.map((l) => (
+              <Label key={l.sku}>
+                {l.sku} ·{" "}
+                {confirm === "receive"
+                  ? "Accept " +
+                    (counts[l.sku]?.quantity ?? 0) +
+                    " · damaged " +
+                    (counts[l.sku]?.damaged ?? 0) +
+                    " · remaining " +
+                    (l.quantity -
+                      l.received -
+                      l.damaged -
+                      (counts[l.sku]?.quantity ?? 0) -
+                      (counts[l.sku]?.damaged ?? 0))
+                  : confirm === "writeoff"
+                    ? "Write off " + l.damaged
+                    : l.quantity}
+              </Label>
+            ))}
         <Label>
-          {confirm === "writeoff"
-            ? "This records the damaged units as a loss."
-            : confirm === "hold"
-              ? "Keep outstanding stock in transit for investigation."
-              : "Availability is checked at dispatch. A request reserves no stock."}
+          {confirm === "receive"
+            ? "Accepted units go into destination stock. Damaged units stay quarantined."
+            : confirm === "cancel"
+              ? "This cancels the transfer before dispatch."
+              : confirm === "writeoff"
+                ? "This records the damaged units as a loss."
+                : confirm === "hold"
+                  ? "Keep outstanding stock in transit for investigation."
+                  : "Availability is checked at dispatch. A request reserves no stock."}
         </Label>
         <Button label={"Confirm " + confirm} disabled={busy} onPress={submit} />
         <Button
