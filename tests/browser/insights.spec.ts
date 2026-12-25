@@ -30,6 +30,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   const pilot = process.env.EXPO_PUBLIC_OWNER_PILOT === "1";
   const requests: string[] = [];
   let customerEnabled = true;
+  let restaurantToday = false;
   let denial = 0;
   const customerRequests: string[] = [];
   await context.route(origin + "/api/business/v1/**", async (route) => {
@@ -286,7 +287,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
             }
           : {}),
         restaurant:
-          from === to
+          from === to && !restaurantToday
             ? null
             : {
                 basis: "recorded-bill-table",
@@ -363,6 +364,18 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   await expect(page.getByRole("heading", { name: "Insight Test" })).toBeVisible(
     { timeout: 15000 },
   );
+  if (pilot) {
+    const activity = page.getByTestId("today-activity");
+    await expect(activity.getByText("Today’s sales activity")).toBeVisible();
+    await expect(activity.getByText("12:00–13:00")).toBeVisible();
+    await expect(activity.getByText("Top item · net sales")).toBeVisible();
+    await expect(activity.getByText("Today’s service")).toHaveCount(0);
+    await activity.screenshot({
+      path: test.info().outputPath("retail-home.png"),
+    });
+    expect(customerRequests).toHaveLength(0);
+    requests.length = 0;
+  }
   if (pilot)
     await page
       .getByRole("button", { name: "Sales reports", exact: true })
@@ -557,6 +570,34 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
       page.getByRole("tab", { name, exact: true }).click();
     const press = async (name: string) =>
       page.getByRole("button", { name, exact: true }).click();
+    const activity = page.getByTestId("today-activity");
+    restaurantToday = true;
+    await tab("Home");
+    await expect(activity.getByText("Today’s service")).toBeVisible();
+    await expect(activity.getByText("Lunch · 4 bills")).toBeVisible();
+    await expect(activity.getByText("Table 8")).toBeVisible();
+    await activity.screenshot({
+      path: test.info().outputPath("service-home.png"),
+    });
+    await activity.getByText("Table 8").click();
+    await expect(report.getByTestId("restaurant-service")).toBeVisible();
+    await expect(
+      report.getByRole("heading", { name: "Menu sales" }),
+    ).toHaveCount(0);
+    await tab("Home");
+    await activity.getByText("Fish", { exact: true }).click();
+    await expect(
+      report.getByRole("heading", { name: "Menu sales" }),
+    ).toBeVisible();
+    await expect(report.getByTestId("restaurant-service")).toHaveCount(0);
+    restaurantToday = false;
+    await tab("Home");
+    await expect(activity.getByText("Today’s sales activity")).toBeVisible();
+    await expect(activity.getByText("Table 8")).toHaveCount(0);
+    await activity.getByText("Highest billed hour").click();
+    await expect(
+      report.getByRole("heading", { name: "Peak hours" }),
+    ).toBeVisible();
     await tab("Sales");
     await expect(page.getByText("Bill T-21", { exact: true })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("sales.png") });

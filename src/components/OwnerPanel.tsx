@@ -1,3 +1,5 @@
+import { formatStockQuantity } from "../domain/quantity";
+import type { Location } from "../domain/owner";
 import React, { useEffect, useState, useRef } from "react";
 import { AppState, Text, TextInput, View, useColorScheme } from "react-native";
 import { randomUUID } from "expo-crypto";
@@ -37,6 +39,9 @@ type Props = {
   onAccessLost: () => void;
   select: (id: string) => void;
   inventoryOnly?: boolean;
+  onPrimary?: (branch: string | null) => void;
+  reviewStock?: () => void;
+  reviewApprovals?: () => void;
 };
 function Label({ children }: { children: React.ReactNode }) {
   const dark = useColorScheme() === "dark";
@@ -123,6 +128,9 @@ function Report({
   onAccessLost,
   select,
   inventoryOnly,
+  onPrimary,
+  reviewStock,
+  reviewApprovals,
   refresh,
 }: Props & { refresh: () => void }) {
   const night = useColorScheme() === "dark";
@@ -185,6 +193,20 @@ function Report({
       clearTimeout(timer);
     };
   }, [api, offset]);
+  const selectedId =
+    branch ??
+    (context.branches.length === 1 ? context.branches[0]?.id : undefined);
+  const primary =
+    !expired &&
+    !error &&
+    data?.rows.find(
+      (row) => row.branchId === selectedId && row.netMinor != null,
+    );
+  useEffect(() => {
+    if (!onPrimary) return;
+    onPrimary(primary ? primary.branchId : null);
+    return () => onPrimary(null);
+  }, [primary, onPrimary]);
   if (expired || error)
     return (
       <Button
@@ -308,7 +330,11 @@ function Report({
         >
           {t("today")}
         </Text>
-        <Button secondary label="Refresh locations" onPress={refresh} />
+        <Button
+          secondary
+          label={selectedId ? "Refresh totals" : "Refresh locations"}
+          onPress={refresh}
+        />
       </View>
       {!branch && companies.length > 1 && (
         <Card>
@@ -406,22 +432,24 @@ function Report({
               {formatMoney(r.refundsMinor, r.currency, r.precision)}
             </Label>
           )}
-          {r.approvals && (
-            <Label>
-              {t("approvals")} · {r.approvals.length}
-            </Label>
-          )}
+          {r.approvals &&
+            (selectedId && reviewApprovals && r.approvals.length > 0 ? (
+              <Button
+                secondary
+                label={t("approvals") + " · " + r.approvals.length}
+                onPress={reviewApprovals}
+              />
+            ) : (
+              <Label>
+                {t("approvals")} · {r.approvals.length}
+              </Label>
+            ))}
           {r.lowStock !== undefined && (
-            <Label>
-              {t("lowStock")} ·{" "}
-              {r.lowStock
-                ? r.lowStock.count +
-                  " · " +
-                  r.lowStock.state +
-                  " · " +
-                  stamp(r.lowStock.at, r.zone)
-                : "—"}
-            </Label>
+            <StockSnapshot
+              snapshot={r.lowStock}
+              zone={r.zone}
+              review={selectedId ? reviewStock : undefined}
+            />
           )}
           {r.cashVarianceMinor != null && (
             <Label>
@@ -1084,6 +1112,65 @@ function Inventory({
             </>
           )}
         </Card>
+      )}
+    </View>
+  );
+}
+
+function StockSnapshot({
+  snapshot,
+  zone,
+  review,
+}: {
+  snapshot: Location["lowStock"];
+  zone: string;
+  review?: () => void;
+}) {
+  const [expanded, expand] = useState(false);
+  if (!snapshot) return <Label>{t("lowStock")} · Unavailable</Label>;
+  const label = t("lowStock") + " · " + snapshot.count;
+  const updated = snapshot.state + " · " + stamp(snapshot.at, zone);
+  if (!review || !snapshot.count)
+    return (
+      <Label>
+        {label} · {updated}
+      </Label>
+    );
+  return (
+    <View style={{ gap: 8 }}>
+      <Button
+        secondary
+        label={expanded ? "Hide low stock" : label}
+        expanded={expanded}
+        description={updated}
+        onPress={() => expand(!expanded)}
+      />
+      {expanded && (
+        <>
+          <Label>
+            Check current quantities before reordering. This snapshot may be
+            incomplete.
+          </Label>
+          {snapshot.items.slice(0, 5).map((item, i) => (
+            <View key={i} style={{ gap: 3 }}>
+              <Label>{item.name}</Label>
+              <Label>
+                Available {formatStockQuantity(item.availableMilli)} {item.unit}{" "}
+                · Threshold {formatStockQuantity(item.thresholdMilli)}{" "}
+                {item.unit}
+              </Label>
+            </View>
+          ))}
+          {snapshot.items.length === 0 ? (
+            <Label>Item details unavailable.</Label>
+          ) : snapshot.count > 5 || snapshot.items.length < snapshot.count ? (
+            <Label>
+              Showing {Math.min(snapshot.items.length, 5)} of {snapshot.count}{" "}
+              flagged items
+            </Label>
+          ) : null}
+          <Button label="Open inventory" onPress={review} />
+        </>
       )}
     </View>
   );

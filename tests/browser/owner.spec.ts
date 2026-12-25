@@ -226,6 +226,19 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
             (Math.floor(Date.now() / 86400000) + 1) * 86400000,
           ).toISOString(),
           observedAt: date(-1000),
+          lowStock: {
+            count: 1,
+            state: "partial",
+            at: date(-1000),
+            items: [
+              {
+                name: "Packing box",
+                unit: "each",
+                availableMilli: -500,
+                thresholdMilli: 3000,
+              },
+            ],
+          },
           actions: [
             "summary",
             "cash",
@@ -434,7 +447,13 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(
     page.getByRole("tab", { name: "Sales", exact: true }),
   ).toBeVisible();
-  await page.getByRole("tab", { name: "Inventory", exact: true }).click();
+  await click("View register summary");
+  await click("Hide register summary");
+  await page.getByRole("button", { name: /Low stock.*1/i }).click();
+  await expect(
+    page.getByText(/Available -0.5 each .*Threshold 3 each/),
+  ).toBeVisible();
+  await click("Open inventory");
   await expect(page.getByText("Movements and transfers · North")).toBeVisible();
   await expect(page.getByText(messages.stockSummaryUnavailable)).toBeVisible();
   await page.getByLabel("Item, SKU or barcode").fill("123");

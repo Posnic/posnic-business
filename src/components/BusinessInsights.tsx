@@ -1,3 +1,4 @@
+import { TodayActivity, HourChart, type ActivityReport } from "./TodayActivity";
 import { ServiceReport } from "./OwnerReportCards";
 import { SalesHistory } from "./SalesHistory";
 import { canReadReceipts } from "../domain/receipts";
@@ -53,6 +54,8 @@ type Props = {
   branch: string | null;
   onAccessLost: () => void;
   onRefreshBinding: (binding: RefreshBinding) => void;
+  activity?: (section: ActivityReport) => void;
+  initialSection?: ActivityReport;
   directory?: boolean;
   initialPeriod?: ReportPeriod;
 };
@@ -62,6 +65,8 @@ export function BusinessInsights({
   branch,
   onAccessLost,
   onRefreshBinding,
+  activity,
+  initialSection,
   directory = false,
   initialPeriod = "today",
 }: Props) {
@@ -85,7 +90,7 @@ export function BusinessInsights({
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [section, openSection] = useState<string | null>(
-    directory ? null : "overview",
+    activity || directory ? null : (initialSection ?? "overview"),
   );
   const [search, setSearch] = useState("");
   const listing = ownerPilot && !section;
@@ -97,7 +102,8 @@ export function BusinessInsights({
   const [allTables, setAllTables] = useState(false);
   const [itemQuery, setItemQuery] = useState("");
   const [offset, showCustomers] = useState<number | undefined>();
-  const customerAllowed = ownerPilot && canReadCustomerSales(context);
+  const customerAllowed =
+    ownerPilot && !activity && canReadCustomerSales(context);
   const customerOffset = customerAllowed ? offset : undefined;
   const [clock, setClock] = useState(Date.now());
   useEffect(() => {
@@ -307,6 +313,25 @@ export function BusinessInsights({
     setPicker(false);
     setDetail(null);
   };
+  if (activity) {
+    if (legacy || !selected || !context.capabilities.includes("overview.read"))
+      return null;
+    if (value) return <TodayActivity report={value} open={activity} />;
+    if (busy)
+      return (
+        <Text accessibilityLiveRegion="polite" style={style}>
+          Checking today’s activity…
+        </Text>
+      );
+    return (
+      <Button
+        secondary
+        label="Refresh today’s activity"
+        description={error || "Refresh to see current sales activity."}
+        onPress={() => void load()}
+      />
+    );
+  }
   if (legacy)
     return (
       <View style={{ gap: 14 }}>
@@ -695,6 +720,14 @@ export function BusinessInsights({
                   </Card>
                 </>
               )}
+              {section === "restaurant" && !value.restaurant && (
+                <Text style={style}>
+                  Service data is unavailable for this branch and period.
+                </Text>
+              )}
+              {section === "hours" && !value.bills && (
+                <Text style={style}>No bills reported for this period.</Text>
+              )}
               {(!ownerPilot ||
                 section === "overview" ||
                 section === "restaurant") && (
@@ -918,6 +951,7 @@ export function BusinessInsights({
                 <>
                   {value.bills > 0 && (
                     <Card>
+                      {ownerPilot && <HourChart report={value} />}
                       {heading(
                         ownerPilot && value.restaurant
                           ? "Peak service hours"

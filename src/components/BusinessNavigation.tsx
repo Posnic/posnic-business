@@ -1,3 +1,4 @@
+import type { ActivityReport } from "./TodayActivity";
 import { CombinedSales } from "./CombinedSales";
 import { branchHint, restoredBranch } from "../domain/branchHint";
 import { SalesHistory } from "./SalesHistory";
@@ -79,7 +80,13 @@ import { type ReportPeriod } from "../domain/reportPeriod";
 type Tabs = {
   Today: undefined;
   Transactions: undefined;
-  Insights: { period?: ReportPeriod; orders?: boolean } | undefined;
+  Insights:
+    | {
+        period?: ReportPeriod;
+        orders?: boolean;
+        activity?: { section: ActivityReport; branchId: string };
+      }
+    | undefined;
   Stock: undefined;
   Inbox: undefined;
   More: undefined;
@@ -315,8 +322,33 @@ function Today() {
   const model = useModel(),
     [refresh, setRefresh] = useState<RefreshBinding>(null),
     colors = palette(useColorScheme() === "dark");
+  const [primary, setPrimary] = useState<string | null>(null);
+  const [revision, refreshTotals] = useState(0);
+  const [activityRefresh, setActivityRefresh] = useState<RefreshBinding>(null);
+  const current =
+    model.branch ??
+    (model.context.branches.length === 1
+      ? model.context.branches[0]?.id
+      : undefined);
+  const combinedRefresh = activityRefresh
+    ? {
+        busy: activityRefresh.busy || !!refresh?.busy,
+        run: () => {
+          refreshTotals((n) => n + 1);
+          activityRefresh.run();
+          refresh?.run();
+        },
+      }
+    : refresh;
   return (
-    <Page top refresh={refresh}>
+    <Page
+      top
+      refresh={
+        ownerPilot && !current && model.context.branches.length > 1
+          ? { busy: false, run: () => refreshTotals((n) => n + 1) }
+          : combinedRefresh
+      }
+    >
       <Text
         style={{
           color: colors.brand,
@@ -359,7 +391,19 @@ function Today() {
         model.context.capabilities.includes("overview.read") &&
         model.context.branches.length > 0 && (
           <OwnerPanel
+            onPrimary={setPrimary}
+            reviewStock={
+              model.context.capabilities.includes("stock.read")
+                ? () => navigation.navigate("Home", { screen: "Stock" })
+                : undefined
+            }
+            reviewApprovals={
+              model.context.capabilities.includes("approvals.read")
+                ? () => navigation.navigate("Approvals")
+                : undefined
+            }
             key={JSON.stringify([
+              revision,
               model.context,
               model.branch,
               model.generation,
@@ -432,13 +476,41 @@ function Today() {
           </View>
         </>
       )}
+
+      {ownerPilot &&
+        focused &&
+        current &&
+        model.context.capabilities.includes("overview.read") && (
+          <BusinessInsights
+            key={JSON.stringify([
+              current,
+              model.generation,
+              model.credential.expiresAt,
+            ])}
+            context={model.context}
+            branch={current}
+            credential={model.credential}
+            activity={(section) =>
+              navigation.navigate("Home", {
+                screen: "Insights",
+                params: {
+                  period: "today",
+                  activity: { section, branchId: current },
+                },
+              })
+            }
+            onAccessLost={model.onAccessLost}
+            onRefreshBinding={setActivityRefresh}
+          />
+        )}
       {model.context.capabilities.includes("overview.read") &&
       model.context.branches.length ? (
         (!ownerPilot ||
           !!model.branch ||
           model.context.branches.length === 1) && (
           <LiveOverview
-            key={model.generation}
+            compact={ownerPilot && !!current && primary === current}
+            key={JSON.stringify([model.generation, current])}
             credential={model.credential}
             context={model.context}
             branch={model.branch}
@@ -672,7 +744,17 @@ function Insights() {
                 model.generation,
                 model.branch,
                 route.params?.period,
+                route.params?.activity,
               ])}
+              initialSection={
+                route.params?.activity?.branchId ===
+                (model.branch ??
+                  (model.context.branches.length === 1
+                    ? model.context.branches[0]?.id
+                    : null))
+                  ? route.params?.activity?.section
+                  : undefined
+              }
               directory={ownerPilot && !route.params?.period}
               initialPeriod={route.params?.period}
               credential={model.credential}
@@ -1157,6 +1239,7 @@ function Home() {
                 navigation.navigate("Insights", {
                   period: undefined,
                   orders: undefined,
+                  activity: undefined,
                 });
               },
             })}

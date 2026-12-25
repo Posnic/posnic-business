@@ -26,12 +26,14 @@ import {
 
 export type RefreshBinding = { run: () => void; busy: boolean } | null;
 export function LiveOverview({
+  compact = false,
   credential,
   context,
   branch,
   onAccessLost,
   onRefreshBinding,
 }: {
+  compact?: boolean;
   credential: Credential;
   context: BusinessContext;
   branch: string | null;
@@ -39,6 +41,7 @@ export function LiveOverview({
   onRefreshBinding: (binding: RefreshBinding) => void;
 }) {
   useLocale();
+  const [showRegister, toggleRegister] = useState(false);
   const [expanded, expand] = useState(false);
   const [snapshot, setSnapshot] = useState<OverviewSnapshot | null>(null);
   const [, tick] = useState(0);
@@ -201,10 +204,25 @@ export function LiveOverview({
   useEffect(() => () => onRefreshBinding(null), [onRefreshBinding]);
   if (!context.capabilities.includes("overview.read") || !selected.length)
     return null;
+  if (compact && !showRegister)
+    return (
+      <Button
+        secondary
+        label="View register summary"
+        onPress={() => toggleRegister(true)}
+      />
+    );
   const money = (amount: number) =>
     formatMoney(amount, summary!.currency, summary!.currencyDigits);
   return (
     <View style={{ gap: 14 }}>
+      {compact && (
+        <Button
+          secondary
+          label="Hide register summary"
+          onPress={() => toggleRegister(false)}
+        />
+      )}
       <View style={styles.row}>
         <Text accessibilityRole="header" style={[styles.title, ink]}>
           {ownerPilot ? "Register summary" : t("today")}
