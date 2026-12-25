@@ -82,9 +82,17 @@ export const insightsSchema = z.object({
   complete: z.literal(false),
   items: z
     .object({
+      itemCount: positive.max(10000).optional(),
+      rankingOffset: positive.max(9980).optional(),
       bySales: z.array(item).max(20),
       byQuantity: z
-        .array(z.object({ unit: z.string(), items: z.array(item).max(20) }))
+        .array(
+          z.object({
+            unit: z.string(),
+            itemCount: positive.max(10000).optional(),
+            items: z.array(item).max(20),
+          }),
+        )
         .max(16),
     })
     .nullable(),
@@ -152,6 +160,7 @@ export function validateInsights(
   range: ReportRange | null,
   customerOffset?: number,
   itemOffset = 0,
+  rankingOffset?: number,
 ) {
   const value = insightsSchema.parse(input),
     branch = context.branches.find((b) => b.id === branchId);
@@ -183,6 +192,22 @@ export function validateInsights(
     (value.payments && !context.capabilities.includes("tenders.read"))
   )
     throw Error("Unexpected report permission");
+  if (value.items && rankingOffset !== undefined) {
+    if (
+      customerOffset !== undefined ||
+      !validCustomerOffset(rankingOffset) ||
+      value.items.rankingOffset !== rankingOffset
+    )
+      throw Error("Unexpected ranking");
+    checkRankedItems(value.items, rankingOffset);
+    if (!rankingOffset) checkSalesTotals(value);
+  } else if (
+    value.items &&
+    (value.items.rankingOffset !== undefined ||
+      value.items.itemCount !== undefined ||
+      value.items.byQuantity.some((g) => g.itemCount !== undefined))
+  )
+    throw Error("Unrequested ranking");
   const sum = (rows: number[]) => rows.reduce((a, b) => a + BigInt(b), 0n);
 
   if (value.customers) {
@@ -350,4 +375,117 @@ export function appendCustomerItems(
   return walk
     ? { ...current, walkIn: merged }
     : { ...current, rows: current.rows.map((r) => (r.id === id ? merged : r)) };
+}
+
+type Rankings = NonNullable<BusinessInsights["items"]>;
+function checkRankedItems(items: Rankings, start: number) {
+  const { itemCount, bySales, byQuantity } = items;
+  if (
+    itemCount === undefined ||
+    (start > 0 && start >= itemCount) ||
+    new Set(byQuantity.map((g) => g.unit)).size !== byQuantity.length
+  )
+    throw Error("Invalid item count");
+  function check(rows: Rankings["bySales"], total: number, unit?: string) {
+    if (
+      rows.length !== Math.max(0, Math.min(20, total - start)) ||
+      new Set(rows.map((row) => row.itemId)).size !== rows.length
+    )
+      throw Error("Incomplete ranking");
+    for (const row of rows) {
+      if (
+        !row.itemId ||
+        !row.name.trim() ||
+        !row.quantities.length ||
+        new Set(row.quantities.map((q) => q.unit)).size !==
+          row.quantities.length ||
+        (unit !== undefined && !row.quantities.some((q) => q.unit === unit))
+      )
+        throw Error("Invalid ranked row");
+    }
+  }
+  check(bySales, itemCount);
+  for (const group of byQuantity) {
+    if (
+      group.itemCount === undefined ||
+      !group.itemCount ||
+      group.itemCount > itemCount
+    )
+      throw Error("Invalid unit count");
+    check(group.items, group.itemCount, group.unit);
+  }
+}
+function checkSalesTotals(report: BusinessInsights) {
+  const items = report.items!;
+  if (items.bySales.length !== items.itemCount) return;
+  for (const field of ["billedSalesMinor", "refundsMinor"] as const) {
+    if (
+      items.bySales.reduce((sum, row) => sum + BigInt(row[field]), 0n) !==
+      BigInt(report[field])
+    )
+      throw Error("Item totals changed");
+  }
+}
+export function appendRankedItems(
+  current: BusinessInsights,
+  next: BusinessInsights,
+): Rankings {
+  const prior = current.items,
+    page = next.items;
+  if (
+    !prior ||
+    !page ||
+    prior.rankingOffset !== 0 ||
+    prior.itemCount === undefined ||
+    page.rankingOffset !== prior.bySales.length ||
+    !validCustomerOffset(page.rankingOffset) ||
+    !page.rankingOffset ||
+    prior.itemCount !== page.itemCount ||
+    prior.byQuantity.length !== page.byQuantity.length ||
+    (
+      [
+        "businessId",
+        "branchId",
+        "currency",
+        "currencyDigits",
+        "from",
+        "to",
+        "bills",
+        "billedSalesMinor",
+        "refundsMinor",
+      ] as const
+    ).some((k) => current[k] !== next[k])
+  )
+    throw Error("Ranking changed");
+  checkRankedItems(page, page.rankingOffset);
+  const join = (
+    rows: Rankings["bySales"],
+    extra: Rankings["bySales"],
+    unit?: string,
+  ) => {
+    const result = rows.concat(extra);
+    const score = (row: Rankings["bySales"][number]) => {
+      if (unit === undefined) return row.salesAfterReturnsMinor;
+      const q = row.quantities.find((x) => x.unit === unit)!;
+      return q.soldMilli - q.returnedMilli;
+    };
+    if (
+      new Set(result.map((i) => i.itemId)).size !== result.length ||
+      result.some((row, i) => i > 0 && score(result[i - 1]!) < score(row))
+    )
+      throw Error("Duplicate or reordered items");
+    return result;
+  };
+  const items = {
+    ...prior,
+    bySales: join(prior.bySales, page.bySales),
+    byQuantity: prior.byQuantity.map((g, i) => {
+      const n = page.byQuantity[i]!;
+      if (g.unit !== n.unit || g.itemCount !== n.itemCount)
+        throw Error("Ranking units changed");
+      return { ...g, items: join(g.items, n.items, g.unit) };
+    }),
+  };
+  checkSalesTotals({ ...current, items });
+  return items;
 }

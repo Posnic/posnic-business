@@ -4,6 +4,7 @@ import { validateInsightTranslations, insightText } from "../src/i18n/insights";
 import { translator } from "../src/i18n";
 import {
   appendCustomerItems,
+  appendRankedItems,
   validateInsights,
 } from "../src/domain/businessInsights";
 import { type BusinessContext } from "../src/domain/contracts";
@@ -65,6 +66,68 @@ test("report contract binds the requested scope and reconciles hourly and tender
     details: [],
   };
   assert.equal(validateInsights(value, context, "c", range).bills, 1);
+  const itemReader: BusinessContext = {
+    ...context,
+    capabilities: [...context.capabilities, "items.read"],
+  };
+  const rankedRows = Array.from({ length: 21 }, (_, n) => ({
+    itemId: String(n),
+    name: "Product " + n,
+    billedSalesMinor: n < 20 ? 5 : 0,
+    refundsMinor: 0,
+    salesAfterReturnsMinor: n < 20 ? 5 : 0,
+    quantities: [{ unit: "box", soldMilli: 1000, returnedMilli: 0 }],
+  }));
+  const ranked = (
+    start: number,
+    rows = rankedRows.slice(start, start + 20),
+  ) => ({
+    ...value,
+    items: {
+      rankingOffset: start,
+      itemCount: 21,
+      bySales: rows,
+      byQuantity: [{ unit: "box", itemCount: 21, items: rows }],
+    },
+  });
+  const validatePage = (raw: unknown, start: number) =>
+    validateInsights(raw, itemReader, "c", range, undefined, 0, start);
+  const firstRank = validatePage(ranked(0), 0),
+    lastRank = validatePage(ranked(20), 20);
+  assert.equal(appendRankedItems(firstRank, lastRank).bySales.length, 21);
+  assert.equal(
+    appendRankedItems(firstRank, lastRank).byQuantity[0]?.items.length,
+    21,
+  );
+  assert.throws(() => validatePage(ranked(20), 0));
+  assert.throws(() => validatePage(ranked(20, []), 20));
+  assert.throws(() =>
+    validateInsights(ranked(0), context, "c", range, undefined, 0, 0),
+  );
+  assert.throws(() =>
+    appendRankedItems(
+      firstRank,
+      validatePage(ranked(20, [rankedRows[0]!]), 20),
+    ),
+  );
+  assert.throws(() =>
+    appendRankedItems(firstRank, { ...lastRank, branchId: "other" }),
+  );
+  assert.throws(() =>
+    appendRankedItems(
+      firstRank,
+      validatePage(
+        ranked(20, [
+          {
+            ...rankedRows[20]!,
+            billedSalesMinor: 1,
+            salesAfterReturnsMinor: 1,
+          },
+        ]),
+        20,
+      ),
+    ),
+  );
   const table = {
     id: "8",
     name: "Table 8",

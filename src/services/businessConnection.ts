@@ -58,6 +58,7 @@ const discoverySchema = z
     onlineOrders: z.literal("online-orders-v1").optional(),
     salesReporting: z.literal("receipt-history-v1").optional(),
     customerReporting: z.literal("customer-sales-v1").optional(),
+    rankedItemPaging: z.literal("ranked-items-v1").optional(),
     customerItemPaging: z.literal("customer-items-v1").optional(),
     insightReporting: z.literal("bounded-insights-v1").optional(),
     stockReporting: z.literal("bounded-stock-v1").optional(),
@@ -183,6 +184,7 @@ export async function discoverBusinessServer(
     owner?: boolean;
     items?: boolean;
     insights?: boolean;
+    rankedItems?: boolean;
     sales?: boolean;
     orders?: boolean;
     customers?: boolean;
@@ -200,6 +202,7 @@ export async function discoverBusinessServer(
   if (options.items) query.set("items", "1");
   if (options.wording) query.set("wording", "1");
   if (options.insights) query.set("insights", "1");
+  if (options.rankedItems) query.set("rankedItems", "1");
   if (options.orders) query.set("orders", "1");
   if (options.sales) query.set("sales", "1");
   if (options.customers) {
@@ -299,8 +302,16 @@ export function createReportingClient(
       customerOffset?: number,
       probeCustomers = false,
       itemOffset = 0,
+      rankingOffset?: number,
     ) {
       const customers = customerOffset !== undefined;
+      if (
+        rankingOffset !== undefined &&
+        (customers ||
+          !context.capabilities.includes("items.read") ||
+          !validCustomerOffset(rankingOffset))
+      )
+        throw new ConnectionError("unsupported");
       if (!validCustomerOffset(itemOffset) || (!customers && itemOffset))
         throw new ConnectionError("unsupported");
       if (
@@ -316,9 +327,16 @@ export function createReportingClient(
       const discovery = await discoverBusinessServer(origin, {
         ...options,
         insights: true,
+        rankedItems: rankingOffset !== undefined,
         customers:
           customers || (probeCustomers && canReadCustomerSales(context)),
       });
+      const ranked =
+        discovery.rankedItemPaging === "ranked-items-v1"
+          ? rankingOffset
+          : undefined;
+      if (rankingOffset && ranked === undefined)
+        throw new ConnectionError("unsupported");
       if (itemOffset && discovery.customerItemPaging !== "customer-items-v1")
         throw new ConnectionError("unsupported");
       if (customers && discovery.customerReporting !== "customer-sales-v1")
@@ -328,6 +346,7 @@ export function createReportingClient(
       const query = new URLSearchParams({
         branchId,
         ...(range ? range : { period: "all" }),
+        ...(ranked !== undefined ? { rankingOffset: String(ranked) } : {}),
         ...(customers
           ? {
               customers: "1",
@@ -373,6 +392,7 @@ export function createReportingClient(
           range,
           customerOffset,
           itemOffset,
+          ranked,
         );
         if (customers && !report.customers)
           throw Error("Missing customer report");

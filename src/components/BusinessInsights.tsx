@@ -26,6 +26,7 @@ import {
 } from "../domain/reportPeriod";
 import {
   appendCustomerItems,
+  appendRankedItems,
   type BusinessInsights as Report,
 } from "../domain/businessInsights";
 import { formatMoney } from "../domain/money";
@@ -172,7 +173,20 @@ export function BusinessInsights({
         credential.origin,
         credential.token,
         { fetcher: businessFetch, signal: request.signal },
-      ).insights(context, selected.id, range, customerOffset, customerAllowed);
+      ).insights(
+        context,
+        selected.id,
+        range,
+        customerOffset,
+        customerAllowed,
+        0,
+        ownerPilot &&
+          !activity &&
+          customerOffset === undefined &&
+          context.capabilities.includes("items.read")
+          ? 0
+          : undefined,
+      );
       if (run === generation.current)
         setData({
           key,
@@ -203,15 +217,17 @@ export function BusinessInsights({
       if (run === generation.current) setBusy(false);
     }
   }, [key]);
-  async function moreItems(id: string, itemOffset: number) {
+  async function moreItems(id: string | null, itemOffset: number) {
     if (
       busy ||
       !data ||
       data.key !== key ||
-      !data.value.customers ||
-      !data.value.customerItemPaging ||
       !selected ||
-      customerOffset === undefined ||
+      (id === null
+        ? customerOffset !== undefined || data.value.items?.rankingOffset !== 0
+        : !data.value.customers ||
+          !data.value.customerItemPaging ||
+          customerOffset === undefined) ||
       Date.now() >= data.expires
     )
       return;
@@ -225,14 +241,28 @@ export function BusinessInsights({
         credential.origin,
         credential.token,
         { fetcher: businessFetch, signal: request.signal },
-      ).insights(context, selected.id, range, customerOffset, true, itemOffset);
+      ).insights(
+        context,
+        selected.id,
+        range,
+        customerOffset,
+        customerAllowed,
+        id === null ? 0 : itemOffset,
+        id === null ? itemOffset : undefined,
+      );
       if (
         request.signal.aborted ||
         run !== generation.current ||
         Date.now() >= data.expires
       )
         return;
+      if (id === null) {
+        const items = appendRankedItems(data.value, page);
+        setData({ ...data, value: { ...data.value, items } });
+        return;
+      }
       if (
+        !data.value.customers ||
         !page.customers ||
         page.from !== data.value.from ||
         page.to !== data.value.to ||
@@ -256,7 +286,11 @@ export function BusinessInsights({
       )
         lost.current();
       else
-        setError("Customer items could not be verified. Refresh the report.");
+        setError(
+          id === null
+            ? "Item sales changed or could not be verified. Refresh the report."
+            : "Customer items could not be verified. Refresh the report.",
+        );
     } finally {
       if (run === generation.current) setBusy(false);
     }
@@ -289,6 +323,8 @@ export function BusinessInsights({
   const quantityGroup =
     value?.items?.byQuantity.find((g) => g.unit === unit) ??
     value?.items?.byQuantity[0];
+  const rankingCount =
+    ranking === "sales" ? value?.items?.itemCount : quantityGroup?.itemCount;
   const rankedItems =
     ranking === "sales" ? value?.items?.bySales : quantityGroup?.items;
   const visibleItems = ownerPilot
@@ -337,7 +373,15 @@ export function BusinessInsights({
       ? [["day-end", "Day-end report", "Sales, returns and payment totals"]]
       : []),
     ...(context.capabilities.includes("items.read")
-      ? [["items", "Item sales", "By quantity and net sales"]]
+      ? [
+          [
+            "items",
+            value?.restaurant ? "Menu sales" : "Item sales",
+            value?.restaurant
+              ? "Item sales by quantity and value"
+              : "By quantity and net sales",
+          ],
+        ]
       : []),
     ...(customerAllowed && value?.customerAvailable
       ? [["customers", "Sales by customer", "Customers, walk-ins and items"]]
@@ -964,7 +1008,7 @@ export function BusinessInsights({
                         ownerPilot
                           ? value.restaurant
                             ? "Menu sales"
-                            : "Sales by item"
+                            : "Item sales"
                           : "Best-selling items",
                       )}
                       <View
@@ -998,9 +1042,19 @@ export function BusinessInsights({
                       {ownerPilot && !!rankedItems?.length && (
                         <>
                           <Text style={style}>
-                            Showing {visibleItems?.length} of{" "}
-                            {rankedItems.length} ranked items · up to 20 per
-                            ranking
+                            {rankingCount === undefined
+                              ? "Showing " +
+                                visibleItems?.length +
+                                " of " +
+                                rankedItems.length +
+                                " ranked items · up to 20 per ranking"
+                              : rankedItems.length +
+                                " of " +
+                                rankingCount +
+                                " items loaded" +
+                                (itemQuery.trim()
+                                  ? " · " + visibleItems?.length + " matching"
+                                  : "")}
                           </Text>
                           <TextInput
                             accessibilityLabel="Find a ranked item"
@@ -1027,7 +1081,10 @@ export function BusinessInsights({
                           />
                           {!visibleItems?.length && (
                             <Text style={style}>
-                              No matching items in this ranking.
+                              {rankingCount !== undefined &&
+                              rankingCount > rankedItems.length
+                                ? "No matches in loaded items. Load more to search further."
+                                : "No matching items in this ranking."}
                             </Text>
                           )}
                         </>
@@ -1076,6 +1133,20 @@ export function BusinessInsights({
                           </View>
                         ))
                       )}
+                      {ownerPilot &&
+                        value.items &&
+                        rankingCount !== undefined &&
+                        rankedItems &&
+                        rankedItems.length < rankingCount && (
+                          <Button
+                            secondary
+                            label="Load more items"
+                            disabled={busy}
+                            onPress={() =>
+                              void moreItems(null, value.items!.bySales.length)
+                            }
+                          />
+                        )}
                       {value.items && !rankedItems?.length ? (
                         <Text style={style}>No item sales in this period.</Text>
                       ) : null}

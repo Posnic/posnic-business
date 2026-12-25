@@ -680,6 +680,9 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
       page.getByRole("button", { name: "Day-end report" }),
     ).toHaveCount(0);
     await press("Item sales");
+    await expect(
+      report.getByRole("heading", { name: "Item sales", exact: true }),
+    ).toBeVisible();
     await expect(report.getByRole("button", { name: /Fish/ })).toBeVisible();
     await press("‹ All reports");
     await input.fill("");
