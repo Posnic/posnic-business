@@ -285,6 +285,28 @@ function MenuRow({
     </Pressable>
   );
 }
+function branchLabels(branches: BusinessContext["branches"]) {
+  const counts = new Map<string, number>();
+  const normalize = (name: string) =>
+    name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+  for (const { name } of branches) {
+    const key = normalize(name);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const ids = branches.map((b) => b.id);
+  return new Map(
+    branches.map(({ id, name }) => {
+      const key = normalize(name);
+      const ambiguous =
+        counts.get(key)! > 1 || !key || key === normalize(t("allBranches"));
+      return [
+        id,
+        ownerPilot && ambiguous ? name + " · " + shortRef(id, ids) : name,
+      ];
+    }),
+  );
+}
+
 function Scope() {
   useLocale();
   const model = useModel(),
@@ -304,14 +326,9 @@ function Scope() {
     <Button
       secondary
       label={
-        selected && ownerPilot
-          ? selected.name +
-            " · " +
-            shortRef(
-              selected.id,
-              model.context.branches.map((b) => b.id),
-            )
-          : (selected?.name ?? t("allBranches"))
+        selected
+          ? branchLabels(model.context.branches).get(selected.id)!
+          : t("allBranches")
       }
       onPress={() => navigation.navigate("Branches", { destination: "scope" })}
     />
@@ -1313,8 +1330,9 @@ function Branches({
   const model = useModel();
   const [filter, search] = useState("");
   const [index, highlight] = useState(-1);
+  const labels = branchLabels(model.context.branches);
   const matches = model.context.branches.filter((b) =>
-    b.name.toLowerCase().includes(filter.trim().toLowerCase()),
+    labels.get(b.id)!.toLowerCase().includes(filter.trim().toLowerCase()),
   );
   const dark = useColorScheme() === "dark";
   function choose(branchId: string | null) {
@@ -1371,22 +1389,21 @@ function Branches({
           accessibilityLiveRegion="polite"
           style={{ color: dark ? "white" : "black" }}
         >
-          {matches[index]?.name}
+          {labels.get(matches[index]!.id)}
+        </Text>
+      )}
+      {ownerPilot && !matches.length && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: dark ? "white" : "black" }}
+        >
+          No matching branches. Clear the search to see all branches.
         </Text>
       )}
       {matches.map((branch) => (
         <Button
           key={branch.id}
-          label={
-            ownerPilot
-              ? branch.name +
-                " · " +
-                shortRef(
-                  branch.id,
-                  model.context.branches.map((b) => b.id),
-                )
-              : branch.name
-          }
+          label={labels.get(branch.id)!}
           secondary={(matches[index]?.id ?? model.branch) !== branch.id}
           onPress={() => choose(branch.id)}
         />

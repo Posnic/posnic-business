@@ -133,10 +133,7 @@ for (const [locale, messages] of [
     await page
       .getByRole("button", { name: messages.stockAlerts, exact: true })
       .click();
-    const central =
-      process.env.EXPO_PUBLIC_OWNER_PILOT === "1"
-        ? "Central · …aaaaaa"
-        : "Central";
+    const central = "Central";
     if (locale === "ar")
       await page.getByRole("button", { name: central, exact: true }).click();
     else

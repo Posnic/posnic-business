@@ -63,7 +63,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
     account.branches.push({
       ...account.branches[0]!,
       id: "extra" + i,
-      name: "Warehouse " + i,
+      name: i < 2 ? "Warehouse West" : "Warehouse " + i,
     });
   await context.route(origin + "/api/business/v1/**", async (route) => {
     const url = new URL(route.request().url()),
@@ -421,7 +421,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(page.getByTestId("business-insights")).toContainText(
     localDay(-1),
   );
-  await click("North · north");
+  await click("North");
   await page
     .getByRole("button", { name: "All branches", exact: true })
     .last()
@@ -448,7 +448,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Search stock at North");
   await click("Try BOX");
   await expect(page.getByText(/On hand 14 each/)).toBeVisible();
-  await click("North · north");
+  await click("North");
   await page
     .getByRole("button", { name: "All branches", exact: true })
     .last()
@@ -480,7 +480,18 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(page.getByText(/Central/)).toHaveCount(0);
   await click("All branches");
   const search = page.getByLabel("Find branch");
+  await expect(
+    page.getByRole("button", { name: "North", exact: true }),
+  ).toBeVisible();
+  await search.fill("absent");
+  await expect(page.getByText(/No matching branches/)).toBeVisible();
+  await search.press("Enter");
+  await expect(search).toBeVisible();
   await search.fill("HoUsE");
+  for (const id of ["extra0", "extra1"])
+    await expect(
+      page.getByRole("button", { name: "Warehouse West · " + id, exact: true }),
+    ).toBeVisible();
   await expect(page.getByRole("button", { name: /Warehouse/ })).toHaveCount(9);
   await search.press("Escape");
   await expect(search).toHaveCount(0);
@@ -609,7 +620,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await click("North · north");
+  await click("North");
   await page
     .getByRole("button", { name: "All branches", exact: true })
     .last()
