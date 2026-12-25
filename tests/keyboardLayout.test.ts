@@ -21,3 +21,10 @@ test("large text and short viewports keep the focused field below the header", (
   assert.equal(keyboardLayout(80, 420, 200, 130, 115).shift, 38);
   assert.equal(keyboardLayout(80, 420, 200, 85, 115).shift, 0);
 });
+
+test("iOS keeps the entire field and feedback above the native inset without doubling it", () => {
+  const { padding, shift } = keyboardLayout(58, 700, 560, 522, 50, true);
+  assert.equal(padding, 84);
+  assert.equal(522 + 50 - shift, 560 - 84);
+  assert.equal(keyboardLayout(58, 700, 560, 300, 50, true).shift, 0);
+});

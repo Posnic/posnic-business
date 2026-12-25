@@ -56,7 +56,16 @@ export function usePageKeyboard(scroll: React.RefObject<ScrollView | null>) {
         if (!valid() || !height) return;
         input.measureInWindow((_x, y, _w, h) => {
           if (!valid() || !h) return;
-          const layout = keyboardLayout(top, height, keyboardTop, y, h);
+          // On iOS measure after the native keyboard inset moves the page.
+          // Add only the gap for feedback, never the keyboard height twice.
+          const layout = keyboardLayout(
+            top,
+            height,
+            keyboardTop,
+            y,
+            h,
+            Platform.OS === "ios",
+          );
           setPadding(layout.padding);
           if (layout.shift > 0) {
             const target = offset.current + layout.shift;
@@ -70,7 +79,7 @@ export function usePageKeyboard(scroll: React.RefObject<ScrollView | null>) {
     [scroll],
   );
   useEffect(() => {
-    if (Platform.OS !== "android") return;
+    if (Platform.OS !== "android" && Platform.OS !== "ios") return;
     const show = Keyboard.addListener("keyboardDidShow", (e) =>
       reveal(e.endCoordinates.screenY),
     );
@@ -86,7 +95,7 @@ export function usePageKeyboard(scroll: React.RefObject<ScrollView | null>) {
   }, [reveal]);
   const focus = useCallback(
     (input: TextInput | null) => {
-      if (Platform.OS !== "android") return;
+      if (Platform.OS !== "android" && Platform.OS !== "ios") return;
       field.current = input;
       const metrics = Keyboard.metrics();
       if (metrics) reveal(metrics.screenY);

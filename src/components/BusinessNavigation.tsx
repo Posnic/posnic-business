@@ -184,7 +184,7 @@ function Page({
       automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
       scrollEventThrottle={16}
       onScroll={
-        Platform.OS === "android"
+        Platform.OS === "android" || Platform.OS === "ios"
           ? (e) => {
               keyboard.offset.current = e.nativeEvent.contentOffset.y;
             }

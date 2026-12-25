@@ -313,7 +313,11 @@ export function BusinessInsights({
   useEffect(() => {
     if (!data) return;
     const timer = setTimeout(
-      () => setData(null),
+      () => {
+        setData(null);
+        if (ownerPilot)
+          setError("This report has expired. Refresh to see current figures.");
+      },
       Math.max(0, data.expires - Date.now()),
     );
     return () => clearTimeout(timer);

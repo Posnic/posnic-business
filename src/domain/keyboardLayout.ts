@@ -5,11 +5,13 @@ export function keyboardLayout(
   keyboardTop: number,
   fieldTop: number,
   fieldHeight: number,
+  nativeInset = false,
 ) {
   const bottom = Math.min(pageTop + pageHeight, keyboardTop);
   const gap = Math.min(84, Math.max(0, bottom - pageTop - fieldHeight - 12));
   return {
-    padding: Math.max(0, pageTop + pageHeight - bottom) + gap,
+    padding:
+      (nativeInset ? 0 : Math.max(0, pageTop + pageHeight - bottom)) + gap,
     shift: Math.max(
       0,
       Math.min(fieldTop - pageTop - 12, fieldTop + fieldHeight + gap - bottom),
