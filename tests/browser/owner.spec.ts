@@ -599,8 +599,19 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Check transfer");
   await page.setViewportSize({ width: 320, height: 580 });
   for (const amount of [4, 2]) {
+    await expect(
+      page.getByText(
+        amount === 4
+          ? "In transit · Revision 3"
+          : "Partially received · Revision 4",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Review receipt", exact: true }),
+    ).toBeDisabled();
     await page.getByLabel("BOX · accept").fill(String(amount));
-    await click("Review receive");
+    await click("Review receipt");
     await expect(page.getByText(/^Review receipt/)).toBeInViewport();
     await expect(
       page.getByText(
@@ -615,7 +626,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
     await expect(
       page.getByText(/Availability is checked at dispatch/),
     ).toHaveCount(0);
-    await click("Confirm receive");
+    await click("Confirm receipt");
     if (amount === 4) {
       await expect(page.getByText(/Outcome unknown/)).toBeVisible();
       await click("Refresh inventory");
@@ -625,6 +636,9 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
       page.getByText(new RegExp("outstanding " + (amount === 4 ? 2 : 0))),
     ).toBeVisible();
   }
+  await expect(
+    page.getByText("Received · Revision 5", { exact: true }),
+  ).toBeVisible();
   expect(posts).toBe(2);
   expect(received).toBe(6);
   expect(

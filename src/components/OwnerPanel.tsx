@@ -1,3 +1,9 @@
+import {
+  transferAction,
+  transferChange,
+  transferEvent,
+  transferStatus,
+} from "../domain/transferDisplay";
 import { PageInput } from "./PageInput";
 import { MovementHistory } from "./MovementHistory";
 import { formatStockQuantity } from "../domain/quantity";
@@ -673,14 +679,13 @@ function Inventory({
   if (confirm)
     return (
       <Card>
+        <Label>Review {transferAction[confirm]}</Label>
         <Label>
-          {confirm === "receive"
-            ? "Review receipt"
-            : confirm === "hold" || confirm === "writeoff"
-              ? confirm + " · " + resolution
-              : confirm}{" "}
-          · {confirm === "request" ? reason : detail!.id}
+          {confirm === "request" ? reason : "Reference · " + detail!.id}
         </Label>
+        {(confirm === "hold" || confirm === "writeoff") && (
+          <Label>{resolution}</Label>
+        )}
         <Label>
           {name(confirm === "request" ? id : detail!.from)} →{" "}
           {name(confirm === "request" ? to : detail!.to)}
@@ -721,7 +726,11 @@ function Inventory({
                   ? "Keep outstanding stock in transit for investigation."
                   : "Availability is checked at dispatch. A request reserves no stock."}
         </Label>
-        <Button label={"Confirm " + confirm} disabled={busy} onPress={submit} />
+        <Button
+          label={"Confirm " + transferAction[confirm]}
+          disabled={busy}
+          onPress={submit}
+        />
         <Button
           secondary
           label={t("cancel")}
@@ -972,7 +981,7 @@ function Inventory({
                   recent.map((row) => row.id),
                 ) +
                 " · " +
-                r.status
+                transferStatus(r)
               }
               secondary
               disabled={busy}
@@ -1030,7 +1039,7 @@ function Inventory({
           {detail && (
             <>
               <Label>
-                {detail.status} · v{detail.version}
+                {transferStatus(detail)} · Revision {detail.version}
               </Label>
               <Label>
                 {name(detail.from)} → {name(detail.to)}
@@ -1105,10 +1114,16 @@ function Inventory({
                     key={step}
                     disabled={
                       busy ||
+                      (step === "receive" &&
+                        !detail.lines.some(
+                          (l) =>
+                            (counts[l.sku]?.quantity ?? 0) > 0 ||
+                            (counts[l.sku]?.damaged ?? 0) > 0,
+                        )) ||
                       ((step === "hold" || step === "writeoff") &&
                         !resolution.trim())
                     }
-                    label={"Review " + step}
+                    label={"Review " + transferAction[step]}
                     onPress={() => {
                       try {
                         operation(
@@ -1142,27 +1157,13 @@ function Inventory({
               {audit &&
                 detail.timeline.map((e) => (
                   <Label key={e.operationId}>
-                    {stamp(e.at, source.zone)} · {e.action} ·{" "}
+                    {stamp(e.at, source.zone)} · {transferEvent(e.action)} ·{" "}
                     {shortRef(
                       e.actor,
                       detail.timeline.map((v) => v.actor),
                     )}{" "}
                     {e.reason ?? ""}
-                    {e.changes
-                      .map(
-                        (c) =>
-                          "\n" +
-                          c.sku +
-                          " · " +
-                          (c.writtenOff != null
-                            ? "written off " + c.writtenOff
-                            : c.before +
-                              " → " +
-                              c.after +
-                              " · damaged " +
-                              c.damaged),
-                      )
-                      .join("")}
+                    {e.changes.map((c) => "\n" + transferChange(c)).join("")}
                   </Label>
                 ))}
             </>
