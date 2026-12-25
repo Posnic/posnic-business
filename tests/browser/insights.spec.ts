@@ -527,10 +527,17 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   await expect(
     report.getByRole("button", { name: /Rice.*750.*2.5 kg/ }),
   ).toBeVisible();
-  if (pilot)
+  if (pilot) {
+    const search = report.getByLabel("Find a ranked item");
+    await search.fill("iCe");
+    await expect(
+      report.getByRole("button", { name: /^Rice.*2.5 kg.*Rank 1$/ }),
+    ).toBeVisible();
+    await search.fill("");
     await report
       .getByRole("button", { name: "More dates", exact: true })
       .click();
+  }
   await report.getByRole("button", { name: "Today", exact: true }).click();
   await expect(
     report.getByRole("button", { name: /Fish.*500.*4 plate/ }),

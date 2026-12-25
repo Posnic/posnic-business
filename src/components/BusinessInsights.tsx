@@ -327,13 +327,27 @@ export function BusinessInsights({
     ranking === "sales" ? value?.items?.itemCount : quantityGroup?.itemCount;
   const rankedItems =
     ranking === "sales" ? value?.items?.bySales : quantityGroup?.items;
+  const searchTerm = itemQuery.trim().toLocaleLowerCase();
+  const rankedRows = rankedItems?.map((item, index) => {
+    const quantity =
+      ranking === "quantity"
+        ? item.quantities.find((q) => q.unit === quantityGroup?.unit)
+        : undefined;
+    const score =
+      ranking === "sales"
+        ? item.salesAfterReturnsMinor
+        : quantity
+          ? quantity.soldMilli - quantity.returnedMilli
+          : 0;
+    return { item, position: index + 1, score };
+  });
+  const peak =
+    rankedRows?.reduce((max, row) => Math.max(max, row.score), 0) ?? 0;
   const visibleItems = ownerPilot
-    ? rankedItems?.filter((i) =>
-        i.name
-          .toLocaleLowerCase()
-          .includes(itemQuery.trim().toLocaleLowerCase()),
+    ? rankedRows?.filter(({ item }) =>
+        item.name.toLocaleLowerCase().includes(searchTerm),
       )
-    : rankedItems?.slice(0, 5);
+    : rankedRows?.slice(0, 5);
   const dark = useColorScheme() === "dark";
   const style = {
     color: dark ? "#eef5fa" : "#172b37",
@@ -1116,46 +1130,149 @@ export function BusinessInsights({
                       {!value.items ? (
                         <Text style={style}>{t("summaryUnavailable")}</Text>
                       ) : (
-                        (visibleItems ?? []).map((i) => (
-                          <View key={i.itemId} style={{ gap: 4 }}>
-                            <Button
-                              secondary
-                              key={i.itemId}
-                              label={i.name}
-                              description={`${money(i.salesAfterReturnsMinor)} · ${i.quantities
-                                .map(
-                                  (q) =>
-                                    `${formatStockQuantity(q.soldMilli - q.returnedMilli)} ${q.unit}`,
-                                )
-                                .join(", ")}`}
-                              onPress={() => setDetail("item:" + i.itemId)}
-                            />
-                            {ownerPilot &&
-                              ranking === "sales" &&
-                              i.salesAfterReturnsMinor > 0 && (
+                        (visibleItems ?? []).map(
+                          ({ item: i, position, score }) => {
+                            const sales = money(i.salesAfterReturnsMinor);
+                            const quantities = i.quantities
+                              .map(
+                                (q) =>
+                                  `${formatStockQuantity(q.soldMilli - q.returnedMilli)} ${q.unit}`,
+                              )
+                              .join(", ");
+                            const openItem = () =>
+                              setDetail("item:" + i.itemId);
+                            if (!ownerPilot)
+                              return (
+                                <Button
+                                  secondary
+                                  key={i.itemId}
+                                  label={i.name}
+                                  description={`${sales} · ${quantities}`}
+                                  onPress={openItem}
+                                />
+                              );
+                            const bySales = ranking === "sales";
+                            const accent = dark ? "#80bcff" : "#1756b9";
+                            return (
+                              <Pressable
+                                key={i.itemId}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${i.name} · ${sales} · ${quantities} · Rank ${position}`}
+                                onPress={openItem}
+                                style={({ pressed }) => ({
+                                  opacity: pressed ? 0.6 : 1,
+                                  minHeight: 56,
+                                  paddingVertical: 7,
+                                  gap: 6,
+                                })}
+                              >
                                 <View
                                   style={{
-                                    height: 5,
-                                    backgroundColor: dark
-                                      ? "#324965"
-                                      : "#e0e9f9",
-                                    borderRadius: 5,
+                                    flexDirection:
+                                      getTextAlign() === "right"
+                                        ? "row-reverse"
+                                        : "row",
+                                    alignItems: "center",
+                                    gap: 10,
                                   }}
                                 >
+                                  <Text
+                                    style={{
+                                      ...style,
+                                      color: accent,
+                                      fontWeight: "700",
+                                      fontVariant: ["tabular-nums"],
+                                    }}
+                                  >
+                                    {position}
+                                  </Text>
                                   <View
                                     style={{
-                                      height: 5,
-                                      borderRadius: 5,
-                                      width: `${(100 * i.salesAfterReturnsMinor) / Math.max(1, ...(rankedItems ?? []).map((x) => x.salesAfterReturnsMinor))}%`,
-                                      backgroundColor: dark
-                                        ? "#80bcff"
-                                        : "#1756b9",
+                                      flex: 1,
+                                      flexDirection:
+                                        getTextAlign() === "right"
+                                          ? "row-reverse"
+                                          : "row",
+                                      alignItems: "center",
+                                      flexWrap: "wrap",
+                                      gap: 6,
+                                      justifyContent: "space-between",
                                     }}
-                                  />
+                                  >
+                                    <View
+                                      style={{
+                                        flexGrow: 1,
+                                        flexShrink: 1,
+                                        flexBasis: 130,
+                                      }}
+                                    >
+                                      <Text
+                                        style={{ ...style, fontWeight: "600" }}
+                                      >
+                                        {i.name}
+                                      </Text>
+                                      <Text
+                                        style={{
+                                          ...style,
+                                          fontSize: 13,
+                                          lineHeight: 19,
+                                          color: dark ? "#b7ccda" : "#506475",
+                                        }}
+                                      >
+                                        {bySales ? quantities : sales}
+                                      </Text>
+                                    </View>
+                                    <Text
+                                      style={{
+                                        ...style,
+                                        fontWeight: "700",
+                                        fontVariant: ["tabular-nums"],
+                                        maxWidth: "100%",
+                                      }}
+                                    >
+                                      {bySales
+                                        ? sales
+                                        : `${formatStockQuantity(score)} ${quantityGroup?.unit}`}
+                                    </Text>
+                                  </View>
+                                  <Text
+                                    style={{
+                                      ...style,
+                                      fontSize: 21,
+                                      color: accent,
+                                    }}
+                                  >
+                                    {getTextAlign() === "right" ? "‹" : "›"}
+                                  </Text>
                                 </View>
-                              )}
-                          </View>
-                        ))
+                                {score > 0 && peak > 0 && (
+                                  <View
+                                    style={{
+                                      height: 4,
+                                      backgroundColor: dark
+                                        ? "#324965"
+                                        : "#e0e9f9",
+                                      borderRadius: 4,
+                                      alignItems:
+                                        getTextAlign() === "right"
+                                          ? "flex-end"
+                                          : "flex-start",
+                                    }}
+                                  >
+                                    <View
+                                      style={{
+                                        height: 4,
+                                        borderRadius: 4,
+                                        width: `${(100 * score) / peak}%`,
+                                        backgroundColor: accent,
+                                      }}
+                                    />
+                                  </View>
+                                )}
+                              </Pressable>
+                            );
+                          },
+                        )
                       )}
                       {ownerPilot &&
                         value.items &&
