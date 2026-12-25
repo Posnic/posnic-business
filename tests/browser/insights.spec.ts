@@ -141,7 +141,9 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
               ? { ...base, rows: [make(1)], nextCursor: null }
               : {
                   ...base,
-                  rows: Array.from({ length: 20 }, (_, i) => make(21 - i)),
+                  rows: Array.from({ length: 20 }, (_, i) =>
+                    i === 1 ? { ...make(20), refundsMinor: 0 } : make(21 - i),
+                  ),
                   nextCursor: "older",
                 }
             : {
@@ -648,6 +650,26 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await tab("Sales");
     await expect(page.getByText("Bill T-21", { exact: true })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("sales.png") });
+    await press("With refunds");
+    await expect(page.getByText("Showing 19 of 20 loaded bills")).toBeVisible();
+    await expect(page.getByText("Bill T-20", { exact: true })).toHaveCount(0);
+    const findBill = page.getByLabel("Search loaded bills", {
+      exact: true,
+    });
+    await findBill.fill("t-20");
+    await expect(page.getByText("No matches in loaded bills.")).toBeVisible();
+    await press("All bills");
+    await expect(page.getByText("Bill T-20", { exact: true })).toBeVisible();
+    await findBill.fill("");
+    await press("With refunds");
+    await page.getByText("Bill T-21", { exact: true }).click();
+    await expect(page.getByText("5 box sold · 1 returned")).toBeVisible();
+    await press("Back to sales");
+    await expect(page.getByText("Showing 19 of 20 loaded bills")).toBeVisible();
+    await page.screenshot({
+      path: test.info().outputPath("sales-refunds.png"),
+    });
+    await press("All bills");
     await press("All dates");
     await page.getByLabel("From date").fill("2026-02-30");
     await press("Apply dates");

@@ -167,10 +167,12 @@ function History({
     "all" | "pending" | "delivery" | "pickup" | "dine_in" | "takeaway"
   >("all");
   const [query, search] = useState("");
+  const [withRefunds, setWithRefunds] = useState(false);
   const term = query.trim().toLowerCase();
   const shown = rows.filter(
     (r) =>
       r.number.toLowerCase().includes(term) &&
+      (!withRefunds || ("refundsMinor" in r && r.refundsMinor > 0)) &&
       (view === "all" ||
         (view === "pending"
           ? r.online?.state === "pending"
@@ -352,6 +354,7 @@ function History({
         cancel();
         setRows([]);
         search("");
+        setWithRefunds(false);
         setOrder(undefined);
         setSale(undefined);
         select(undefined);
@@ -465,7 +468,14 @@ function History({
           contentContainerStyle={{ paddingBottom: 32 }}
           onEndReachedThreshold={0.35}
           onEndReached={() => {
-            if (!term && view === "all" && cursor && !pending && !error)
+            if (
+              !withRefunds &&
+              !term &&
+              view === "all" &&
+              cursor &&
+              !pending &&
+              !error
+            )
               void load(undefined, cursor);
           }}
           ListHeaderComponent={
@@ -503,7 +513,27 @@ function History({
                       search={search}
                       kind={orders ? "order" : "bill"}
                     />
-                    {!orders && !!term && (
+                    {!orders && (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          flexWrap: "wrap",
+                          gap: 6,
+                        }}
+                      >
+                        <Button
+                          label="All bills"
+                          selected={!withRefunds}
+                          onPress={() => setWithRefunds(false)}
+                        />
+                        <Button
+                          label="With refunds"
+                          selected={withRefunds}
+                          onPress={() => setWithRefunds(true)}
+                        />
+                      </View>
+                    )}
+                    {!orders && (!!term || withRefunds) && (
                       <Text accessibilityLiveRegion="polite" style={ink}>
                         {shown.length
                           ? "Showing " +
@@ -514,12 +544,15 @@ function History({
                           : "No matches in loaded bills."}
                       </Text>
                     )}
-                    {!!term && !!cursor && !pending && !error && (
-                      <Text style={ink}>
-                        Load older {orders ? "orders" : "sales"} to search
-                        further.
-                      </Text>
-                    )}
+                    {(!!term || withRefunds) &&
+                      !!cursor &&
+                      !pending &&
+                      !error && (
+                        <Text style={ink}>
+                          Load older {orders ? "orders" : "sales"} to search
+                          further.
+                        </Text>
+                      )}
                   </View>
                 )}
                 {orders && rows.length > 0 && (
