@@ -91,3 +91,41 @@ export function compareOffer(
     match: match === null ? null : Number(match),
   };
 }
+
+// Match the existing per-unit discount rounding. A nominal percentage that
+// rounds to no actual saving is not an offer.
+export function discountLimit(
+  price: string,
+  cost: string,
+  digits: number,
+  usual: string,
+  expected: string,
+) {
+  const sell = readAmount(price, digits);
+  const expense = readAmount(cost, digits);
+  if (
+    !sell ||
+    expense === null ||
+    expense >= sell ||
+    !/^([1-9]\d{0,5})$/.test(usual) ||
+    !/^([1-9]\d{0,5})$/.test(expected)
+  )
+    return null;
+  const target = BigInt(sell - expense) * BigInt(usual);
+  const quantity = BigInt(expected);
+  // The rounded price decreases monotonically with the percentage.
+  let low = 0,
+    high = 100;
+  while (low + 1 < high) {
+    const mid = Math.floor((low + high) / 2);
+    const offer = offerEstimate(price, cost, String(mid), digits)!;
+    if (BigInt(offer.profit) * quantity >= target) low = mid;
+    else high = mid;
+  }
+  const offer = offerEstimate(price, cost, String(low), digits);
+  if (!offer || offer.discounted >= sell) return null;
+  // Distinguish an unrepresentable total from a genuinely unprofitable offer.
+  if (!compareOffer(price, cost, String(low), digits, usual, expected))
+    return undefined;
+  return { percent: low, price: offer.discounted };
+}

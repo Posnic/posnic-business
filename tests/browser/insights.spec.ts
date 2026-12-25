@@ -735,6 +735,14 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await expect(
       comparison.getByText(/Profit increases by .*75/),
     ).toBeVisible();
+    await expect(comparison.getByText(/Up to 10% off .*90/)).toBeVisible();
+    await comparison
+      .getByRole("button", { name: "Preview 10% discount" })
+      .click();
+    await expect(page.getByLabel("Discount %", { exact: true })).toHaveValue(
+      "10",
+    );
+    await expect(comparison.getByText("Same gross profit")).toBeVisible();
     await comparison.screenshot({
       path: test.info().outputPath("offer-volume.png"),
     });

@@ -9,6 +9,7 @@ import {
   serviceWindows,
   offerEstimate,
   compareOffer,
+  discountLimit,
 } from "../domain/ownerReports";
 import type { BusinessContext } from "../domain/contracts";
 
@@ -141,6 +142,9 @@ export function OfferPreview({
     usual,
     expected,
   );
+  const limit = scenario
+    ? discountLimit(price, cost, branch.currencyDigits, usual, expected)
+    : null;
   const result = offerEstimate(price, cost, percent, branch.currencyDigits);
   const money = (n: number) =>
     formatMoney(n, branch.currency, branch.currencyDigits);
@@ -190,7 +194,7 @@ export function OfferPreview({
         {["5", "10", "15", "20"].map((n) => (
           <Button
             key={n}
-            secondary={percent !== n}
+            selected={percent === n}
             label={n + "%"}
             onPress={() => setPercent(n)}
           />
@@ -248,6 +252,45 @@ export function OfferPreview({
                   {scenario.match === 1 ? "unit" : "units"} at this price to
                   match the gross profit of {usual} at full price.
                 </Text>
+              )}
+              {scenario.normal > 0 && (
+                <View
+                  style={{
+                    borderTopWidth: 1,
+                    borderTopColor: dark ? "#49606f" : "#c9d9e4",
+                    paddingTop: 10,
+                    gap: 6,
+                  }}
+                >
+                  <Text style={[ink, { fontWeight: "700" }]}>
+                    Discount limit
+                  </Text>
+                  <Text style={ink}>
+                    {limit
+                      ? "Up to " +
+                        limit.percent +
+                        "% off · " +
+                        money(limit.price) +
+                        " per unit"
+                      : limit === undefined
+                        ? "Reduce the amounts to calculate the discount limit."
+                        : "No whole-percent price cut preserves your usual gross profit at this volume."}
+                  </Text>
+                  {limit && (
+                    <Text style={ink}>
+                      At {expected} {expected === "1" ? "unit" : "units"}, this
+                      is the largest whole-percent discount that keeps at least
+                      your usual gross profit.
+                    </Text>
+                  )}
+                  {limit && String(limit.percent) !== percent && (
+                    <Button
+                      secondary
+                      label={"Preview " + limit.percent + "% discount"}
+                      onPress={() => setPercent(String(limit.percent))}
+                    />
+                  )}
+                </View>
               )}
             </View>
           ) : (

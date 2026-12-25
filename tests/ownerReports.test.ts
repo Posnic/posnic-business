@@ -4,6 +4,7 @@ import {
   offerEstimate,
   serviceWindows,
   compareOffer,
+  discountLimit,
 } from "../src/domain/ownerReports";
 
 test("service windows partition all branch-local invoice hours even if returned out of order", () => {
@@ -88,4 +89,57 @@ test("offer scenarios compare equal periods with per-unit rounding and no assume
     compareOffer("9999999999", "1", "20", 3, "999999", "999999"),
     null,
   );
+});
+
+test("discount limit keeps baseline profit after currency rounding and requires a real saving", () => {
+  assert.equal(
+    discountLimit("9999999999", "9000000000", 3, "1", "999999"),
+    undefined,
+  );
+  assert.deepEqual(discountLimit("100", "70", 2, "10", "15"), {
+    percent: 10,
+    price: 9000,
+  });
+  assert.deepEqual(discountLimit("100", "70", 3, "10", "20"), {
+    percent: 15,
+    price: 85000,
+  });
+  assert.deepEqual(discountLimit("3", "1", 0, "1", "2"), {
+    percent: 49,
+    price: 2,
+  });
+  for (const [sell, cost, usual, units] of [
+    ["1", "0", "1", "100"],
+    ["100", "100", "1", "2"],
+    ["100", "110", "1", "3"],
+    ["100", "70", "10", "10"],
+    ["100", "70", "10", "0"],
+    ["100", "70", "0", "1"],
+    ["100", "70", "1", "2.5"],
+  ] as const)
+    assert.equal(discountLimit(sell, cost, 0, usual, units), null);
+});
+test("discount limit agrees with the highest profitable rounded scenario", () => {
+  for (const digits of [0, 2, 3])
+    for (const price of ["2", "17", "157"])
+      for (const expected of ["5", "10", "11", "20", "500"]) {
+        const best = discountLimit(price, "1", digits, "10", expected);
+        let found = 0;
+        for (let n = 1; n <= 100; n++) {
+          const row = compareOffer(
+            price,
+            "1",
+            String(n),
+            digits,
+            "10",
+            expected,
+          )!;
+          if (
+            row.change >= 0 &&
+            row.revenue < Number(price) * 10 ** digits * Number(expected)
+          )
+            found = n;
+        }
+        assert.equal(best?.percent ?? 0, found);
+      }
 });
