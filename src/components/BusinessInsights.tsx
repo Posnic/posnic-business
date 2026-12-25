@@ -5,6 +5,7 @@ import { insightText } from "../i18n/insights";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BackHandler,
+  Pressable,
   Text,
   TextInput,
   View,
@@ -52,6 +53,7 @@ type Props = {
   branch: string | null;
   onAccessLost: () => void;
   onRefreshBinding: (binding: RefreshBinding) => void;
+  directory?: boolean;
   initialPeriod?: ReportPeriod;
 };
 export function BusinessInsights({
@@ -60,6 +62,7 @@ export function BusinessInsights({
   branch,
   onAccessLost,
   onRefreshBinding,
+  directory = false,
   initialPeriod = "today",
 }: Props) {
   useLocale();
@@ -81,6 +84,11 @@ export function BusinessInsights({
     } | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [section, openSection] = useState<string | null>(
+    directory ? null : "overview",
+  );
+  const [search, setSearch] = useState("");
+  const listing = ownerPilot && !section;
   const [history, showHistory] = useState<"sales" | "orders">();
   const [detail, setDetail] = useState<string | null>(null),
     [tableRanking, setTableRanking] = useState<"sales" | "bills">("sales"),
@@ -93,15 +101,22 @@ export function BusinessInsights({
   const customerOffset = customerAllowed ? offset : undefined;
   const [clock, setClock] = useState(Date.now());
   useEffect(() => {
-    if (!detail && !picker && customerOffset === undefined) return;
+    if (
+      !detail &&
+      !picker &&
+      customerOffset === undefined &&
+      !(ownerPilot && section)
+    )
+      return;
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
       if (picker) setPicker(false);
       else if (customerOffset !== undefined) showCustomers(undefined);
-      else setDetail(null);
+      else if (detail) setDetail(null);
+      else openSection(null);
       return true;
     });
     return () => listener.remove();
-  }, [detail, picker, customerOffset]);
+  }, [detail, picker, customerOffset, section]);
   const day = selected ? branchDay(selected.timezone, new Date(clock)) : "";
   const range = selected
     ? reportRange(period, selected.timezone, custom, new Date(clock))
@@ -242,8 +257,53 @@ export function BusinessInsights({
       </Text>
     </View>
   );
+  const entries = [
+    ["overview", "Sales overview", "Net sales, bills and sales breakdown"],
+    ...(range && range.from === range.to
+      ? [["day-end", "Day-end report", "Sales, returns and payment totals"]]
+      : []),
+    ...(context.capabilities.includes("items.read")
+      ? [["items", "Item sales", "By quantity and net sales"]]
+      : []),
+    ...(customerAllowed && value?.customerAvailable
+      ? [["customers", "Sales by customer", "Customers, walk-ins and items"]]
+      : []),
+    ...(context.capabilities.includes("tenders.read") && value?.payments
+      ? [["payments", "Payments", "Payment methods and outstanding bills"]]
+      : []),
+    [
+      "adjustments",
+      "Discounts and returns",
+      "Reductions, refunds and returned bills",
+    ],
+    ...(value?.bills
+      ? [["hours", "Busy hours", "Sales activity by time of day"]]
+      : []),
+    ...(context.capabilities.includes("reporting.manage")
+      ? [
+          [
+            "staff",
+            value?.restaurant ? "Service team sales" : "Staff sales",
+            "Performance by employee",
+          ],
+        ]
+      : []),
+    ...(value?.restaurant
+      ? [
+          [
+            "restaurant",
+            "Restaurant performance",
+            "Service periods and table sales",
+          ],
+        ]
+      : []),
+  ].filter((row) =>
+    row.join(" ").toLowerCase().includes(search.trim().toLowerCase()),
+  );
   const choose = (p: ReportPeriod) => {
     if (customerOffset !== undefined) showCustomers(0);
+    if (ownerPilot && section !== "overview" && customerOffset === undefined)
+      openSection(null);
     setPeriod(p);
     setPicker(false);
     setDetail(null);
@@ -291,25 +351,64 @@ export function BusinessInsights({
     );
   return (
     <View testID="business-insights" style={{ gap: 14 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {periods.slice(0, 4).map(([p, label]) => (
+      {listing && !picker ? (
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="More dates"
+            onPress={() => {
+              setFrom(range?.from || day);
+              setTo(range?.to || day);
+              setPicker(true);
+            }}
+            style={{
+              flex: 1,
+              minHeight: 48,
+              padding: 12,
+              borderRadius: 12,
+              backgroundColor: dark ? "#192d38" : "white",
+            }}
+          >
+            <Text style={[style, { fontWeight: "700" }]}>
+              {periods.find(([p]) => p === period)?.[1] ?? "Custom range"} ▾
+            </Text>
+            <Text style={[style, { fontSize: 13 }]}>
+              {range
+                ? range.from === range.to
+                  ? range.from
+                  : range.from + " – " + range.to
+                : "All dates"}{" "}
+              · {selected.timezone}
+            </Text>
+          </Pressable>
           <Button
-            key={p}
-            secondary={period !== p}
-            label={insightText(label)}
-            onPress={() => choose(p)}
+            secondary
+            label={t("refresh")}
+            disabled={busy}
+            onPress={() => void load()}
           />
-        ))}
-        <Button
-          secondary
-          label={insightText("More dates")}
-          onPress={() => {
-            setFrom(range?.from || day);
-            setTo(range?.to || day);
-            setPicker(!picker);
-          }}
-        />
-      </View>
+        </View>
+      ) : (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {periods.slice(0, 4).map(([p, label]) => (
+            <Button
+              key={p}
+              secondary={period !== p}
+              label={insightText(label)}
+              onPress={() => choose(p)}
+            />
+          ))}
+          <Button
+            secondary
+            label={insightText("More dates")}
+            onPress={() => {
+              setFrom(range?.from || day);
+              setTo(range?.to || day);
+              setPicker(!picker);
+            }}
+          />
+        </View>
+      )}
       {picker && (
         <Card>
           {periods.slice(4).map(([p, label]) => (
@@ -373,17 +472,41 @@ export function BusinessInsights({
           />
         </Card>
       )}
-      <Text style={style}>
-        {range ? `${range.from} — ${range.to}` : "All recorded dates"} ·{" "}
-        {selected.timezone}
-      </Text>
-      <Button
-        secondary
-        label={t("refresh")}
-        disabled={busy}
-        onPress={() => void load()}
-      />
+      {!listing && (
+        <>
+          <Text style={style}>
+            {range ? `${range.from} — ${range.to}` : "All recorded dates"} ·{" "}
+            {selected.timezone}
+          </Text>
+          <Button
+            secondary
+            label={t("refresh")}
+            disabled={busy}
+            onPress={() => void load()}
+          />
+        </>
+      )}
+      {ownerPilot && !listing && customerOffset === undefined && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setDetail(null);
+            openSection(null);
+          }}
+          style={{ minHeight: 44, justifyContent: "center" }}
+        >
+          <Text
+            style={[
+              style,
+              { fontWeight: "700", color: dark ? "#8abcff" : "#1358bd" },
+            ]}
+          >
+            ‹ All reports
+          </Text>
+        </Pressable>
+      )}
       {ownerPilot &&
+        section === "overview" &&
         canReadReceipts(context) &&
         customerOffset === undefined && (
           <>
@@ -430,10 +553,88 @@ export function BusinessInsights({
       ) : null}
       {value && (
         <>
+          {listing && !detail && customerOffset === undefined && (
+            <View style={{ gap: 10 }}>
+              <TextInput
+                accessibilityLabel="Search reports"
+                placeholder="Search reports"
+                value={search}
+                onChangeText={setSearch}
+                placeholderTextColor={dark ? "#afc1cb" : "#566a77"}
+                style={[
+                  style,
+                  {
+                    minHeight: 48,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: dark ? "#36505e" : "#ccd9e4",
+                    paddingHorizontal: 14,
+                  },
+                ]}
+              />
+              <View
+                style={{
+                  borderRadius: 16,
+                  backgroundColor: dark ? "#192d38" : "white",
+                  overflow: "hidden",
+                }}
+              >
+                {entries.map(([key, title, caption], i) => (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityLabel={title}
+                    accessibilityHint={caption}
+                    onPress={() => {
+                      if (key === "customers") showCustomers(0);
+                      else if (key === "day-end" || key === "adjustments")
+                        setDetail(key);
+                      else openSection(key!);
+                    }}
+                    style={({ pressed }) => ({
+                      opacity: pressed ? 0.6 : 1,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      padding: 15,
+                      gap: 12,
+                      borderTopWidth: i ? 1 : 0,
+                      borderColor: dark ? "#36505e" : "#e5ebf0",
+                    })}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[style, { fontWeight: "700", fontSize: 17 }]}
+                      >
+                        {title}
+                      </Text>
+                      <Text
+                        style={[
+                          style,
+                          { fontSize: 14, color: dark ? "#afc1cb" : "#566a77" },
+                        ]}
+                      >
+                        {caption}
+                      </Text>
+                    </View>
+                    <Text accessible={false} style={[style, { fontSize: 22 }]}>
+                      ›
+                    </Text>
+                  </Pressable>
+                ))}
+                {!entries.length && (
+                  <Text style={[style, { padding: 16 }]}>
+                    No matching reports
+                  </Text>
+                )}
+              </View>
+            </View>
+          )}
           {detail && (
             <Button
               secondary
-              label={insightText("Back to overview")}
+              label={
+                listing ? "Back to reports" : insightText("Back to overview")
+              }
               onPress={() => setDetail(null)}
             />
           )}
@@ -448,345 +649,408 @@ export function BusinessInsights({
           )}
           {!detail && customerOffset === undefined && (
             <>
-              <Card>
-                {heading(t("salesAfterReturns"))}
-                <Text
-                  selectable
-                  style={[
-                    style,
-                    { fontSize: 34, lineHeight: 42, fontWeight: "700" },
-                  ]}
-                >
-                  {money(value.salesAfterReturnsMinor)}
-                </Text>
-                {line(t("issuedBills"), String(value.bills))}
-                {ownerPilot && <Text style={style}>{t("summaryPartial")}</Text>}
-                {line(
-                  "Average billed sale",
-                  value.bills
-                    ? money(Math.round(value.billedSalesMinor / value.bills))
-                    : "—",
-                )}
-                <Button
-                  secondary
-                  label={t("salesBreakdown")}
-                  onPress={() => setDetail("sales")}
-                />
-                {ownerPilot && range && range.from === range.to && (
-                  <Button
-                    secondary
-                    label="Day-end report"
-                    onPress={() => setDetail("day-end")}
-                  />
-                )}
-                {customerAllowed && value.customerAvailable && (
-                  <Button
-                    label="Sales by customer"
-                    onPress={() => showCustomers(0)}
-                  />
-                )}
-              </Card>
-              {ownerPilot && value.restaurant && (
-                <ServiceReport
-                  report={value}
-                  money={money}
-                  zone={selected.timezone}
-                />
-              )}
-              {value.restaurant && (
-                <Card>
-                  {heading(insightText("Table performance"))}
-                  <Text style={style}>
-                    Completed bills grouped by recorded table. Split bills count
-                    separately. Live occupancy is unavailable.
-                  </Text>
-                  <View
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
-                  >
-                    <Button
-                      label={insightText("By sales value")}
-                      secondary={tableRanking !== "sales"}
-                      onPress={() => setTableRanking("sales")}
-                    />
-                    <Button
-                      label={insightText("By bill count")}
-                      secondary={tableRanking !== "bills"}
-                      onPress={() => setTableRanking("bills")}
-                    />
-                  </View>
-                  {(tableRanking === "sales"
-                    ? value.restaurant.bySales
-                    : value.restaurant.byBills
-                  )
-                    .slice(0, ownerPilot && allTables ? 20 : 5)
-                    .map((row) => (
-                      <View key={row.id} style={{ gap: 4 }}>
-                        {line(row.name, money(row.salesAfterReturnsMinor))}
-                        <Text style={style}>
-                          {row.bills} bills · Average billed sale{" "}
-                          {row.bills
-                            ? money(
-                                Math.round(row.billedSalesMinor / row.bills),
-                              )
-                            : "—"}
-                        </Text>
-                      </View>
-                    ))}
-                  {value.restaurant.tableCount === 0 && (
-                    <Text style={style}>
-                      No recorded table sales in this period.
+              {(!ownerPilot || section === "overview") && (
+                <>
+                  <Card>
+                    {heading(t("salesAfterReturns"))}
+                    <Text
+                      selectable
+                      style={[
+                        style,
+                        { fontSize: 34, lineHeight: 42, fontWeight: "700" },
+                      ]}
+                    >
+                      {money(value.salesAfterReturnsMinor)}
                     </Text>
-                  )}
-                  {value.restaurant.withoutTable &&
-                    line(
-                      "Other / no recorded table",
-                      `${money(value.restaurant.withoutTable.salesAfterReturnsMinor)} · ${value.restaurant.withoutTable.bills} bills`,
+                    {line(t("issuedBills"), String(value.bills))}
+                    {ownerPilot && (
+                      <Text style={style}>{t("summaryPartial")}</Text>
                     )}
-                  {value.restaurant.tableCount > 5 && (
-                    <Text style={style}>
-                      Top{" "}
-                      {ownerPilot && allTables
-                        ? Math.min(20, value.restaurant.tableCount)
-                        : 5}{" "}
-                      of {value.restaurant.tableCount} recorded tables.
-                    </Text>
-                  )}
-                  {ownerPilot && value.restaurant.tableCount > 5 && (
+                    {line(
+                      "Average billed sale",
+                      value.bills
+                        ? money(
+                            Math.round(value.billedSalesMinor / value.bills),
+                          )
+                        : "—",
+                    )}
                     <Button
                       secondary
-                      label={allTables ? "Show top five" : "Show more tables"}
-                      onPress={() => setAllTables(!allTables)}
+                      label={t("salesBreakdown")}
+                      onPress={() => setDetail("sales")}
                     />
-                  )}
-                </Card>
-              )}
-              {context.capabilities.includes("items.read") && (
-                <Card>
-                  {heading(
-                    ownerPilot
-                      ? value.restaurant
-                        ? "Menu sales"
-                        : "Sales by item"
-                      : "Best-selling items",
-                  )}
-                  <View
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
-                  >
-                    <Button
-                      label={insightText("By sales value")}
-                      secondary={ranking !== "sales"}
-                      onPress={() => setRanking("sales")}
-                    />
-                    <Button
-                      label={insightText("By quantity")}
-                      secondary={ranking !== "quantity"}
-                      onPress={() => setRanking("quantity")}
-                    />
-                  </View>
-                  {ranking === "quantity" &&
-                    (value.items?.byQuantity.length ?? 0) > 1 &&
-                    value.items?.byQuantity.map((g) => (
+                    {ownerPilot && range && range.from === range.to && (
                       <Button
-                        key={g.unit}
-                        secondary={quantityGroup?.unit !== g.unit}
-                        label={g.unit}
-                        onPress={() => setUnit(g.unit)}
+                        secondary
+                        label="Day-end report"
+                        onPress={() => setDetail("day-end")}
                       />
-                    ))}
-                  {ownerPilot && !!rankedItems?.length && (
-                    <>
+                    )}
+                    {customerAllowed && value.customerAvailable && (
+                      <Button
+                        label="Sales by customer"
+                        onPress={() => showCustomers(0)}
+                      />
+                    )}
+                  </Card>
+                </>
+              )}
+              {(!ownerPilot ||
+                section === "overview" ||
+                section === "restaurant") && (
+                <>
+                  {ownerPilot && value.restaurant && (
+                    <ServiceReport
+                      report={value}
+                      money={money}
+                      zone={selected.timezone}
+                    />
+                  )}
+                  {value.restaurant && (
+                    <Card>
+                      {heading(insightText("Table performance"))}
                       <Text style={style}>
-                        Showing {visibleItems?.length} of {rankedItems.length}{" "}
-                        ranked items · up to 20 per ranking
+                        Completed bills grouped by recorded table. Split bills
+                        count separately. Live occupancy is unavailable.
                       </Text>
-                      <TextInput
-                        accessibilityLabel="Find a ranked item"
-                        placeholder={
-                          value.restaurant
-                            ? "Find a ranked menu item"
-                            : "Find a ranked item"
-                        }
-                        placeholderTextColor={dark ? "#b1c1cb" : "#566a77"}
-                        value={itemQuery}
-                        onChangeText={setItemQuery}
-                        maxLength={100}
-                        autoCorrect={false}
-                        style={[
-                          style,
-                          {
-                            borderWidth: 1,
-                            borderColor: "#a5b7c2",
-                            borderRadius: 12,
-                            padding: 12,
-                            minHeight: 48,
-                          },
-                        ]}
-                      />
-                      {!visibleItems?.length && (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          flexWrap: "wrap",
+                          gap: 8,
+                        }}
+                      >
+                        <Button
+                          label={insightText("By sales value")}
+                          secondary={tableRanking !== "sales"}
+                          onPress={() => setTableRanking("sales")}
+                        />
+                        <Button
+                          label={insightText("By bill count")}
+                          secondary={tableRanking !== "bills"}
+                          onPress={() => setTableRanking("bills")}
+                        />
+                      </View>
+                      {(tableRanking === "sales"
+                        ? value.restaurant.bySales
+                        : value.restaurant.byBills
+                      )
+                        .slice(0, ownerPilot && allTables ? 20 : 5)
+                        .map((row) => (
+                          <View key={row.id} style={{ gap: 4 }}>
+                            {line(row.name, money(row.salesAfterReturnsMinor))}
+                            <Text style={style}>
+                              {row.bills} bills · Average billed sale{" "}
+                              {row.bills
+                                ? money(
+                                    Math.round(
+                                      row.billedSalesMinor / row.bills,
+                                    ),
+                                  )
+                                : "—"}
+                            </Text>
+                          </View>
+                        ))}
+                      {value.restaurant.tableCount === 0 && (
                         <Text style={style}>
-                          No matching items in this ranking.
+                          No recorded table sales in this period.
                         </Text>
                       )}
-                    </>
-                  )}
-                  {!value.items ? (
-                    <Text style={style}>{t("summaryUnavailable")}</Text>
-                  ) : (
-                    (visibleItems ?? []).map((i) => (
-                      <View key={i.itemId} style={{ gap: 4 }}>
+                      {value.restaurant.withoutTable &&
+                        line(
+                          "Other / no recorded table",
+                          `${money(value.restaurant.withoutTable.salesAfterReturnsMinor)} · ${value.restaurant.withoutTable.bills} bills`,
+                        )}
+                      {value.restaurant.tableCount > 5 && (
+                        <Text style={style}>
+                          Top{" "}
+                          {ownerPilot && allTables
+                            ? Math.min(20, value.restaurant.tableCount)
+                            : 5}{" "}
+                          of {value.restaurant.tableCount} recorded tables.
+                        </Text>
+                      )}
+                      {ownerPilot && value.restaurant.tableCount > 5 && (
                         <Button
                           secondary
-                          key={i.itemId}
-                          label={i.name}
-                          description={`${money(i.salesAfterReturnsMinor)} · ${i.quantities
-                            .map(
-                              (q) =>
-                                `${formatStockQuantity(q.soldMilli - q.returnedMilli)} ${q.unit}`,
-                            )
-                            .join(", ")}`}
-                          onPress={() => setDetail("item:" + i.itemId)}
+                          label={
+                            allTables ? "Show top five" : "Show more tables"
+                          }
+                          onPress={() => setAllTables(!allTables)}
                         />
-                        {ownerPilot &&
-                          ranking === "sales" &&
-                          i.salesAfterReturnsMinor > 0 && (
-                            <View
-                              style={{
-                                height: 5,
-                                backgroundColor: dark ? "#324965" : "#e0e9f9",
-                                borderRadius: 5,
-                              }}
-                            >
-                              <View
-                                style={{
-                                  height: 5,
-                                  borderRadius: 5,
-                                  width: `${(100 * i.salesAfterReturnsMinor) / Math.max(1, ...(rankedItems ?? []).map((x) => x.salesAfterReturnsMinor))}%`,
-                                  backgroundColor: dark ? "#80bcff" : "#1756b9",
-                                }}
-                              />
-                            </View>
-                          )}
-                      </View>
-                    ))
-                  )}
-                  {value.items && !rankedItems?.length ? (
-                    <Text style={style}>No item sales in this period.</Text>
-                  ) : null}
-                </Card>
-              )}
-              {value.bills > 0 && (
-                <Card>
-                  {heading(
-                    ownerPilot && value.restaurant
-                      ? "Peak service hours"
-                      : insightText("Peak hours"),
-                  )}
-                  {(() => {
-                    const peak = [...value.hours].sort(
-                      (a, b) => b.billedSalesMinor - a.billedSalesMinor,
-                    )[0];
-                    const busiest = [...value.hours].sort(
-                      (a, b) => b.bills - a.bills,
-                    )[0];
-                    if (!peak || !busiest) return null;
-                    const hour = (n: number) =>
-                      `${String(n).padStart(2, "0")}:00–${String((n + 1) % 24).padStart(2, "0")}:00`;
-                    return (
-                      <>
-                        {line(
-                          "Highest sales",
-                          `${hour(peak.hour)} · ${money(peak.billedSalesMinor)}`,
-                        )}
-                        {line(
-                          "Most bills",
-                          `${hour(busiest.hour)} · ${busiest.bills}`,
-                        )}
-                        <Text style={style}>
-                          {selected.timezone} · Based on invoice time.
-                        </Text>
-                      </>
-                    );
-                  })()}
-                  <Button
-                    secondary
-                    label={insightText("Busy hours")}
-                    onPress={() => setDetail("hours")}
-                  />
-                </Card>
-              )}
-              {context.capabilities.includes("tenders.read") &&
-                value.payments && (
-                  <Card>
-                    {heading(insightText("Payment breakdown"))}
-                    <Text style={style}>
-                      Recorded payments on bills in this period.
-                    </Text>
-                    {[...value.payments.methods]
-                      .sort((a, b) => b.amountMinor - a.amountMinor)
-                      .slice(0, 5)
-                      .map((m) =>
-                        line(
-                          m.name,
-                          `${money(m.amountMinor)} · ${new Intl.NumberFormat(getFormatLocale(), { style: "percent", maximumFractionDigits: 1 }).format(value.payments!.receivedMinor ? m.amountMinor / value.payments!.receivedMinor : 0)}`,
-                        ),
                       )}
-                    {line(
-                      insightText("Still unpaid"),
-                      money(value.payments.outstandingMinor),
-                    )}
-                    <Button
-                      secondary
-                      label={insightText("Payments & unpaid bills")}
-                      onPress={() => setDetail("payments")}
-                    />
-                  </Card>
-                )}
-              {context.capabilities.includes("reporting.manage") && (
-                <Card>
-                  {heading(
-                    ownerPilot && value.restaurant
-                      ? "Service team sales"
-                      : insightText("Staff sales"),
+                    </Card>
                   )}
-                  <Text style={style}>
-                    Based on staff recorded on each sale.
-                  </Text>
-                  {value.staff?.slice(0, 5).map((s) => (
-                    <Button
-                      secondary
-                      key={s.id}
-                      label={`${s.name} · ${money(s.salesAfterReturnsMinor)}`}
-                      onPress={() => setDetail("staff:" + s.id)}
-                    />
-                  ))}
-                  {value.staff?.length === 0 ? (
-                    <Text style={style}>No staff sales in this period.</Text>
-                  ) : null}
-                </Card>
+                </>
               )}
-              <Card>
-                {heading(insightText("More about your sales"))}
-                {context.capabilities.includes("tenders.read") &&
-                  !value.payments && (
+              {(!ownerPilot ||
+                section === "overview" ||
+                section === "items") && (
+                <>
+                  {context.capabilities.includes("items.read") && (
+                    <Card>
+                      {heading(
+                        ownerPilot
+                          ? value.restaurant
+                            ? "Menu sales"
+                            : "Sales by item"
+                          : "Best-selling items",
+                      )}
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          flexWrap: "wrap",
+                          gap: 8,
+                        }}
+                      >
+                        <Button
+                          label={insightText("By sales value")}
+                          secondary={ranking !== "sales"}
+                          onPress={() => setRanking("sales")}
+                        />
+                        <Button
+                          label={insightText("By quantity")}
+                          secondary={ranking !== "quantity"}
+                          onPress={() => setRanking("quantity")}
+                        />
+                      </View>
+                      {ranking === "quantity" &&
+                        (value.items?.byQuantity.length ?? 0) > 1 &&
+                        value.items?.byQuantity.map((g) => (
+                          <Button
+                            key={g.unit}
+                            secondary={quantityGroup?.unit !== g.unit}
+                            label={g.unit}
+                            onPress={() => setUnit(g.unit)}
+                          />
+                        ))}
+                      {ownerPilot && !!rankedItems?.length && (
+                        <>
+                          <Text style={style}>
+                            Showing {visibleItems?.length} of{" "}
+                            {rankedItems.length} ranked items · up to 20 per
+                            ranking
+                          </Text>
+                          <TextInput
+                            accessibilityLabel="Find a ranked item"
+                            placeholder={
+                              value.restaurant
+                                ? "Find a ranked menu item"
+                                : "Find a ranked item"
+                            }
+                            placeholderTextColor={dark ? "#b1c1cb" : "#566a77"}
+                            value={itemQuery}
+                            onChangeText={setItemQuery}
+                            maxLength={100}
+                            autoCorrect={false}
+                            style={[
+                              style,
+                              {
+                                borderWidth: 1,
+                                borderColor: "#a5b7c2",
+                                borderRadius: 12,
+                                padding: 12,
+                                minHeight: 48,
+                              },
+                            ]}
+                          />
+                          {!visibleItems?.length && (
+                            <Text style={style}>
+                              No matching items in this ranking.
+                            </Text>
+                          )}
+                        </>
+                      )}
+                      {!value.items ? (
+                        <Text style={style}>{t("summaryUnavailable")}</Text>
+                      ) : (
+                        (visibleItems ?? []).map((i) => (
+                          <View key={i.itemId} style={{ gap: 4 }}>
+                            <Button
+                              secondary
+                              key={i.itemId}
+                              label={i.name}
+                              description={`${money(i.salesAfterReturnsMinor)} · ${i.quantities
+                                .map(
+                                  (q) =>
+                                    `${formatStockQuantity(q.soldMilli - q.returnedMilli)} ${q.unit}`,
+                                )
+                                .join(", ")}`}
+                              onPress={() => setDetail("item:" + i.itemId)}
+                            />
+                            {ownerPilot &&
+                              ranking === "sales" &&
+                              i.salesAfterReturnsMinor > 0 && (
+                                <View
+                                  style={{
+                                    height: 5,
+                                    backgroundColor: dark
+                                      ? "#324965"
+                                      : "#e0e9f9",
+                                    borderRadius: 5,
+                                  }}
+                                >
+                                  <View
+                                    style={{
+                                      height: 5,
+                                      borderRadius: 5,
+                                      width: `${(100 * i.salesAfterReturnsMinor) / Math.max(1, ...(rankedItems ?? []).map((x) => x.salesAfterReturnsMinor))}%`,
+                                      backgroundColor: dark
+                                        ? "#80bcff"
+                                        : "#1756b9",
+                                    }}
+                                  />
+                                </View>
+                              )}
+                          </View>
+                        ))
+                      )}
+                      {value.items && !rankedItems?.length ? (
+                        <Text style={style}>No item sales in this period.</Text>
+                      ) : null}
+                    </Card>
+                  )}
+                </>
+              )}
+              {(!ownerPilot ||
+                section === "overview" ||
+                section === "hours") && (
+                <>
+                  {value.bills > 0 && (
+                    <Card>
+                      {heading(
+                        ownerPilot && value.restaurant
+                          ? "Peak service hours"
+                          : insightText("Peak hours"),
+                      )}
+                      {(() => {
+                        const peak = [...value.hours].sort(
+                          (a, b) => b.billedSalesMinor - a.billedSalesMinor,
+                        )[0];
+                        const busiest = [...value.hours].sort(
+                          (a, b) => b.bills - a.bills,
+                        )[0];
+                        if (!peak || !busiest) return null;
+                        const hour = (n: number) =>
+                          `${String(n).padStart(2, "0")}:00–${String((n + 1) % 24).padStart(2, "0")}:00`;
+                        return (
+                          <>
+                            {line(
+                              "Highest sales",
+                              `${hour(peak.hour)} · ${money(peak.billedSalesMinor)}`,
+                            )}
+                            {line(
+                              "Most bills",
+                              `${hour(busiest.hour)} · ${busiest.bills}`,
+                            )}
+                            <Text style={style}>
+                              {selected.timezone} · Based on invoice time.
+                            </Text>
+                          </>
+                        );
+                      })()}
+                      <Button
+                        secondary
+                        label={insightText("Busy hours")}
+                        onPress={() => setDetail("hours")}
+                      />
+                    </Card>
+                  )}
+                </>
+              )}
+              {(!ownerPilot ||
+                section === "overview" ||
+                section === "payments") && (
+                <>
+                  {context.capabilities.includes("tenders.read") &&
+                    value.payments && (
+                      <Card>
+                        {heading(insightText("Payment breakdown"))}
+                        <Text style={style}>
+                          Recorded payments on bills in this period.
+                        </Text>
+                        {[...value.payments.methods]
+                          .sort((a, b) => b.amountMinor - a.amountMinor)
+                          .slice(0, 5)
+                          .map((m) =>
+                            line(
+                              m.name,
+                              `${money(m.amountMinor)} · ${new Intl.NumberFormat(getFormatLocale(), { style: "percent", maximumFractionDigits: 1 }).format(value.payments!.receivedMinor ? m.amountMinor / value.payments!.receivedMinor : 0)}`,
+                            ),
+                          )}
+                        {line(
+                          insightText("Still unpaid"),
+                          money(value.payments.outstandingMinor),
+                        )}
+                        <Button
+                          secondary
+                          label={insightText("Payments & unpaid bills")}
+                          onPress={() => setDetail("payments")}
+                        />
+                      </Card>
+                    )}
+                </>
+              )}
+              {(!ownerPilot ||
+                section === "overview" ||
+                section === "staff") && (
+                <>
+                  {context.capabilities.includes("reporting.manage") && (
+                    <Card>
+                      {heading(
+                        ownerPilot && value.restaurant
+                          ? "Service team sales"
+                          : insightText("Staff sales"),
+                      )}
+                      <Text style={style}>
+                        Based on staff recorded on each sale.
+                      </Text>
+                      {value.staff?.slice(0, 5).map((s) => (
+                        <Button
+                          secondary
+                          key={s.id}
+                          label={`${s.name} · ${money(s.salesAfterReturnsMinor)}`}
+                          onPress={() => setDetail("staff:" + s.id)}
+                        />
+                      ))}
+                      {value.staff?.length === 0 ? (
+                        <Text style={style}>
+                          No staff sales in this period.
+                        </Text>
+                      ) : null}
+                    </Card>
+                  )}
+                </>
+              )}
+              {(!ownerPilot ||
+                section === "overview" ||
+                section === "more") && (
+                <>
+                  <Card>
+                    {heading(insightText("More about your sales"))}
+                    {context.capabilities.includes("tenders.read") &&
+                      !value.payments && (
+                        <Button
+                          secondary
+                          label={insightText("Payments & unpaid bills")}
+                          onPress={() => setDetail("payments")}
+                        />
+                      )}
                     <Button
                       secondary
-                      label={insightText("Payments & unpaid bills")}
-                      onPress={() => setDetail("payments")}
+                      label={insightText("Discounts & returns")}
+                      onPress={() => setDetail("adjustments")}
                     />
-                  )}
-                <Button
-                  secondary
-                  label={insightText("Discounts & returns")}
-                  onPress={() => setDetail("adjustments")}
-                />
-                {value.bills === 0 && (
-                  <Button
-                    secondary
-                    label={insightText("Busy hours")}
-                    onPress={() => setDetail("hours")}
-                  />
-                )}
-              </Card>
+                    {value.bills === 0 && (
+                      <Button
+                        secondary
+                        label={insightText("Busy hours")}
+                        onPress={() => setDetail("hours")}
+                      />
+                    )}
+                  </Card>
+                </>
+              )}
             </>
           )}
           {detail === "day-end" && (

@@ -1,3 +1,6 @@
+import { SalesHistory } from "./SalesHistory";
+import { canReadReceipts } from "../domain/receipts";
+import { reportRange } from "../domain/reportPeriod";
 import { BranchReports } from "./BranchReports";
 import { OfferPreview } from "./OwnerReportCards";
 import { shortRef } from "../domain/owner";
@@ -73,7 +76,8 @@ import { type ReportPeriod } from "../domain/reportPeriod";
 
 type Tabs = {
   Today: undefined;
-  Insights: { period?: ReportPeriod } | undefined;
+  Transactions: undefined;
+  Insights: { period?: ReportPeriod; orders?: boolean } | undefined;
   Stock: undefined;
   Inbox: undefined;
   More: undefined;
@@ -290,7 +294,7 @@ function Scope() {
     />
   );
 }
-// Keep four tabs when Sales and Stock are both available. The inbox still
+// When the owner has both Sales and Stock, the inbox still
 // accepts notifications and has entry points on Today and More.
 function fullOwnerTabs(context: BusinessContext) {
   return (
@@ -348,42 +352,6 @@ function Today() {
       </View>
       <Scope />
       {ownerPilot &&
-        model.context.capabilities.includes("overview.read") &&
-        model.context.branches.length > 0 && (
-          <Button
-            secondary
-            label="Sales reports"
-            onPress={() =>
-              navigation.navigate("Home", {
-                screen: "Insights",
-                params: { period: "today" },
-              })
-            }
-          />
-        )}
-      {model.context.capabilities.includes("overview.read") &&
-      model.context.branches.length ? (
-        (!ownerPilot ||
-          !!model.branch ||
-          model.context.branches.length === 1) && (
-          <LiveOverview
-            key={model.generation}
-            credential={model.credential}
-            context={model.context}
-            branch={model.branch}
-            onAccessLost={model.onAccessLost}
-            onRefreshBinding={setRefresh}
-          />
-        )
-      ) : (
-        <Card>
-          <Heading>{t("noAccess")}</Heading>
-          <Text style={{ color: colors.muted, lineHeight: 23 }}>
-            {t("noAccessHelp")}
-          </Text>
-        </Card>
-      )}
-      {ownerPilot &&
         focused &&
         model.context.capabilities.includes("overview.read") &&
         model.context.branches.length > 0 && (
@@ -401,7 +369,7 @@ function Today() {
             select={model.setBranch}
           />
         )}
-      {model.context.capabilities.includes("overview.read") && (
+      {!ownerPilot && model.context.capabilities.includes("overview.read") && (
         <>
           <MenuRow
             title={insightText("Yesterday")}
@@ -425,6 +393,64 @@ function Today() {
           />
         </>
       )}
+      {ownerPilot && model.context.capabilities.includes("overview.read") && (
+        <>
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Button
+              secondary
+              label="Sales reports"
+              onPress={() =>
+                navigation.navigate("Home", {
+                  screen: "Insights",
+                  params: { period: "today", orders: false },
+                })
+              }
+            />
+            <Button
+              secondary
+              label={insightText("Yesterday")}
+              onPress={() =>
+                navigation.navigate("Home", {
+                  screen: "Insights",
+                  params: { period: "yesterday", orders: false },
+                })
+              }
+            />
+            <Button
+              secondary
+              label={insightText("Last week")}
+              onPress={() =>
+                navigation.navigate("Home", {
+                  screen: "Insights",
+                  params: { period: "lastWeek", orders: false },
+                })
+              }
+            />
+          </View>
+        </>
+      )}
+      {model.context.capabilities.includes("overview.read") &&
+      model.context.branches.length ? (
+        (!ownerPilot ||
+          !!model.branch ||
+          model.context.branches.length === 1) && (
+          <LiveOverview
+            key={model.generation}
+            credential={model.credential}
+            context={model.context}
+            branch={model.branch}
+            onAccessLost={model.onAccessLost}
+            onRefreshBinding={setRefresh}
+          />
+        )
+      ) : (
+        <Card>
+          <Heading>{t("noAccess")}</Heading>
+          <Text style={{ color: colors.muted, lineHeight: 23 }}>
+            {t("noAccessHelp")}
+          </Text>
+        </Card>
+      )}
       {model.context.capabilities.includes("approvals.read") && (
         <MenuRow
           title={t("approvals")}
@@ -433,7 +459,7 @@ function Today() {
           onPress={() => navigation.navigate("Approvals")}
         />
       )}
-      {model.context.capabilities.includes("stock.read") && (
+      {!ownerPilot && model.context.capabilities.includes("stock.read") && (
         <MenuRow
           title={t("stock")}
           icon="cube-outline"
@@ -441,6 +467,121 @@ function Today() {
         />
       )}
     </Page>
+  );
+}
+function Transactions() {
+  const model = useModel(),
+    focused = useIsFocused(),
+    insets = useSafeAreaInsets();
+  const colors = palette(useColorScheme() === "dark");
+  const selected =
+    model.context.branches.find((b) => b.id === model.branch) ??
+    (model.context.branches.length === 1
+      ? model.context.branches[0]
+      : undefined);
+  const [orders, setOrders] = useState(false);
+  const navigation =
+    useNavigation<NativeStackScreenProps<Routes>["navigation"]>();
+  if (!focused) return null;
+  if (!selected)
+    return (
+      <Page top>
+        <Heading>Sales</Heading>
+        <Scope />
+        <MenuRow
+          title="All sales"
+          detail="Choose a branch to browse its receipts and returns"
+          icon="receipt-outline"
+          onPress={() =>
+            navigation.navigate("Branches", { destination: "scope" })
+          }
+        />
+        <MenuRow
+          title="Online orders"
+          detail="Check payment and fulfilment across branches"
+          icon="bag-handle-outline"
+          onPress={() =>
+            navigation.navigate("Home", {
+              screen: "Insights",
+              params: { period: "today", orders: true },
+            })
+          }
+        />
+        <MenuRow
+          title="Compare branches"
+          detail="Sales, growth, items and average bill"
+          icon="stats-chart-outline"
+          onPress={() =>
+            navigation.navigate("Home", {
+              screen: "Insights",
+              params: { period: "today", orders: false },
+            })
+          }
+        />
+      </Page>
+    );
+  return (
+    <View
+      style={{
+        flex: 1,
+        paddingTop: insets.top,
+        backgroundColor: colors.background,
+      }}
+    >
+      <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 10 }}>
+        <Heading>Sales</Heading>
+        {model.context.branches.length > 1 && <Scope />}
+        <View
+          style={{
+            flexDirection: "row",
+            borderRadius: 14,
+            padding: 4,
+            backgroundColor: colors.border,
+          }}
+        >
+          {["All sales", "Online orders"].map((name, index) => {
+            const active = orders === (index === 1);
+            return (
+              <Pressable
+                key={name}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => setOrders(index === 1)}
+                style={{
+                  flex: 1,
+                  minHeight: 44,
+                  padding: 6,
+                  justifyContent: "center",
+                  borderRadius: 11,
+                  backgroundColor: active ? colors.card : "transparent",
+                }}
+              >
+                <Text
+                  style={{
+                    textAlign: "center",
+                    fontWeight: "700",
+                    color: active ? colors.brand : colors.muted,
+                  }}
+                >
+                  {name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      <SalesHistory
+        embedded
+        key={JSON.stringify([model.generation, selected.id, orders])}
+        context={model.context}
+        credential={model.credential}
+        branch={selected}
+        orders={orders}
+        range={reportRange("today", selected.timezone)}
+        onAccessLost={model.onAccessLost}
+        close={() => navigation.goBack()}
+      />
+    </View>
   );
 }
 function Insights() {
@@ -463,7 +604,7 @@ function Insights() {
     [refresh, setRefresh] = useState<RefreshBinding>(null);
   return (
     <Page top refresh={refresh}>
-      <Heading>{ownerPilot ? "Sales reports" : t("insights")}</Heading>
+      <Heading>{ownerPilot ? "Reports" : t("insights")}</Heading>
       <Scope />
       {focused && (
         <>
@@ -472,7 +613,8 @@ function Insights() {
           model.context.branches.length > 1 &&
           model.context.capabilities.includes("overview.read") ? (
             <BranchReports
-              key={model.generation}
+              initialOrders={route.params?.orders}
+              key={JSON.stringify([model.generation, route.params?.orders])}
               context={model.context}
               credential={model.credential}
               onAccessLost={model.onAccessLost}
@@ -487,6 +629,7 @@ function Insights() {
                 model.branch,
                 route.params?.period,
               ])}
+              directory={ownerPilot && !route.params?.period}
               initialPeriod={route.params?.period}
               credential={model.credential}
               context={model.context}
@@ -508,27 +651,8 @@ function Stock() {
   const [refresh, setRefresh] = useState<RefreshBinding>(null);
   return (
     <Page top refresh={refresh}>
+      {ownerPilot && <Heading>Inventory</Heading>}
       <Scope />
-      {model.context.capabilities.includes("notifications.self.manage") &&
-        model.context.branches.length > 0 && (
-          <Button
-            label={t("stockAlerts")}
-            secondary
-            onPress={() => {
-              const branchId =
-                model.branch ??
-                (model.context.branches.length === 1
-                  ? model.context.branches[0]!.id
-                  : null);
-              if (branchId)
-                navigation.navigate("StockNotifications", { branchId });
-              else
-                navigation.navigate("Branches", {
-                  destination: "StockNotifications",
-                });
-            }}
-          />
-        )}
       {ownerPilot &&
         focused &&
         model.context.capabilities.includes("overview.read") &&
@@ -575,6 +699,26 @@ function Stock() {
           )}
         </>
       )}
+      {model.context.capabilities.includes("notifications.self.manage") &&
+        model.context.branches.length > 0 && (
+          <Button
+            label={t("stockAlerts")}
+            secondary
+            onPress={() => {
+              const branchId =
+                model.branch ??
+                (model.context.branches.length === 1
+                  ? model.context.branches[0]!.id
+                  : null);
+              if (branchId)
+                navigation.navigate("StockNotifications", { branchId });
+              else
+                navigation.navigate("Branches", {
+                  destination: "StockNotifications",
+                });
+            }}
+          />
+        )}
     </Page>
   );
 }
@@ -845,9 +989,11 @@ function Home() {
   const insets = useSafeAreaInsets();
   const { fontScale, width } = useWindowDimensions();
   function tabLabel(route: keyof Tabs) {
-    if (fullOwnerTabs(model.context) && locale === "en") {
-      if (route === "Insights") return "Sales";
-      if (route === "Stock") return "Stock";
+    if (route === "Transactions") return "Sales";
+    if (ownerPilot && locale === "en") {
+      if (route === "Today") return "Home";
+      if (route === "Insights") return "Reports";
+      if (route === "Stock") return "Inventory";
     }
     return t(
       (
@@ -904,14 +1050,16 @@ function Home() {
             accessible={false}
             name={
               route.name === "Today"
-                ? "grid-outline"
-                : route.name === "Insights"
-                  ? "stats-chart-outline"
-                  : route.name === "Stock"
-                    ? "cube-outline"
-                    : route.name === "Inbox"
-                      ? "mail-outline"
-                      : "ellipsis-horizontal-circle-outline"
+                ? "home-outline"
+                : route.name === "Transactions"
+                  ? "receipt-outline"
+                  : route.name === "Insights"
+                    ? "stats-chart-outline"
+                    : route.name === "Stock"
+                      ? "cube-outline"
+                      : route.name === "Inbox"
+                        ? "mail-outline"
+                        : "ellipsis-horizontal-circle-outline"
             }
             color={color}
             size={size}
@@ -925,12 +1073,22 @@ function Home() {
         component={Today}
         options={{ title: t("today") }}
       />
-      {model.context.capabilities.includes("overview.read") &&
+      {!ownerPilot &&
+        model.context.capabilities.includes("overview.read") &&
         model.context.branches.length > 0 && (
           <Tab.Screen
             name="Insights"
             component={Insights}
             options={{ title: t("insights") }}
+          />
+        )}
+      {ownerPilot &&
+        canReadReceipts(model.context) &&
+        model.context.branches.length > 0 && (
+          <Tab.Screen
+            name="Transactions"
+            component={Transactions}
+            options={{ title: "Sales" }}
           />
         )}
       {canReadInbox(model.context) && !fullOwnerTabs(model.context) && (
@@ -946,6 +1104,15 @@ function Home() {
             name="Stock"
             component={Stock}
             options={{ title: t("stock") }}
+          />
+        )}
+      {ownerPilot &&
+        model.context.capabilities.includes("overview.read") &&
+        model.context.branches.length > 0 && (
+          <Tab.Screen
+            name="Insights"
+            component={Insights}
+            options={{ title: t("insights") }}
           />
         )}
       <Tab.Screen name="More" component={More} options={{ title: t("more") }} />

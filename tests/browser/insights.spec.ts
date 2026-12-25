@@ -552,6 +552,55 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await report.getByRole("button", { name: "Back to sales" }).click();
     await expect(report.getByRole("button", { name: /Fish/ })).toBeVisible();
   } else await expect(customers).toHaveCount(0);
+  if (pilot) {
+    const tab = async (name: string) =>
+      page.getByRole("tab", { name, exact: true }).click();
+    const press = async (name: string) =>
+      page.getByRole("button", { name, exact: true }).click();
+    await tab("Sales");
+    await expect(page.getByText("Bill T-21", { exact: true })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("sales.png") });
+    await press("All dates");
+    await page.getByLabel("From date").fill("2026-02-30");
+    await press("Apply dates");
+    await expect(page.getByRole("alert")).toContainText("valid dates");
+    await press("Today");
+    await expect(page.getByText("Bill T-21", { exact: true })).toBeVisible();
+    await page.getByText("Bill T-21", { exact: true }).click();
+    await expect(page.getByText("5 box sold · 1 returned")).toBeVisible();
+    await press("Back to sales");
+    await press("Online orders");
+    await page.getByText("Order Q-7", { exact: true }).click();
+    await expect(page.getByText("2 box × Black tea")).toBeVisible();
+    await press("Back to orders");
+    await tab("Reports");
+    await press("‹ All reports");
+    const input = page.getByLabel("Search reports");
+    await expect(input).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("reports.png") });
+    await input.fill("TeM sa");
+    await expect(
+      page.getByRole("button", { name: "Day-end report" }),
+    ).toHaveCount(0);
+    await press("Item sales");
+    await expect(report.getByRole("button", { name: /Fish/ })).toBeVisible();
+    await press("‹ All reports");
+    await input.fill("");
+    await press("More dates");
+    await press("This week");
+    await press("Restaurant performance");
+    await expect(
+      report.getByText("Table performance", { exact: true }),
+    ).toBeVisible();
+    await press("‹ All reports");
+    await press("More dates");
+    await press("Today");
+    await press("Day-end report");
+    await expect(
+      report.getByText("Day in progress.", { exact: false }),
+    ).toBeVisible();
+    await press("Back to reports");
+  }
   await page.getByRole("tab", { name: "Inbox", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Approvals", exact: true }),

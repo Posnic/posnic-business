@@ -207,7 +207,7 @@ export function LiveOverview({
     <View style={{ gap: 14 }}>
       <View style={styles.row}>
         <Text accessibilityRole="header" style={[styles.title, ink]}>
-          {t("today")}
+          {ownerPilot ? "Register summary" : t("today")}
         </Text>
         {allowed && (
           <Button

@@ -246,6 +246,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
           },
         ],
       };
+    else if (path.endsWith("/transfers")) result = { transfers: [] };
     else if (path.endsWith("/transfers/move")) result = detail();
     else if (path.endsWith("/move/receive")) {
       const body = route.request().postDataJSON();
@@ -295,6 +296,10 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
     page.getByRole("button", { name, exact: true }).click();
   await expect(page.getByText(/140\.00/)).toBeVisible();
   await page.getByRole("tab", { name: "Sales", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "All sales", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "Reports", exact: true }).click();
   await expect(page.getByText(/Net sales .*110.*2 branches/)).toBeVisible();
   await click("Yesterday");
   await click("Growth");
@@ -341,7 +346,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Order Web-north · North");
   await expect(page.getByText(/Black tea/)).toBeVisible();
   await click("Back to orders");
-  await page.getByRole("tab", { name: "Stock", exact: true }).click();
+  await page.getByRole("tab", { name: "Inventory", exact: true }).click();
   await page.getByLabel("Item or SKU across branches").fill("BOX");
   await click("Compare stock levels");
   await expect(page.getByText(/BOX .*on hand/)).toHaveCount(3);
@@ -353,7 +358,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(page.getByText(/On hand unavailable/)).toHaveCount(2);
   await expect(page.getByText(/Review transfer from/)).toHaveCount(0);
 
-  await page.getByRole("tab", { name: "Today", exact: true }).click();
+  await page.getByRole("tab", { name: "Home", exact: true }).click();
   await click("Last week");
   await expect(
     page.getByRole("button", { name: "Growth", exact: true }),
@@ -364,10 +369,10 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
       exact: true,
     }),
   ).toHaveCount(2);
-  await page.getByRole("tab", { name: "Today", exact: true }).click();
+  await page.getByRole("tab", { name: "Home", exact: true }).click();
   await click("Yesterday");
   await expect(page.getByText(/Review decline .*-20.0%/)).toHaveCount(1);
-  await page.getByRole("tab", { name: "Today", exact: true }).click();
+  await page.getByRole("tab", { name: "Home", exact: true }).click();
   await click("Company A");
   await expect(page.getByText(/110\.00/)).toBeVisible();
   await expect(page.getByText(/Central/)).toHaveCount(0);
@@ -381,11 +386,13 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await search.fill("OrT");
   await search.press("ArrowDown");
   await search.press("Enter");
-  await expect(page.getByRole("tab")).toHaveCount(4);
+  await expect(page.getByRole("tab")).toHaveCount(5);
+  await expect(page.getByText(/Cash difference/).first()).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("home.png") });
   await expect(
     page.getByRole("tab", { name: "Sales", exact: true }),
   ).toBeVisible();
-  await page.getByRole("tab", { name: "Stock", exact: true }).click();
+  await page.getByRole("tab", { name: "Inventory", exact: true }).click();
   await expect(page.getByText("Movements and transfers · North")).toBeVisible();
   await expect(page.getByText(messages.stockSummaryUnavailable)).toBeVisible();
   await page.getByLabel("Item, SKU or barcode").fill("123");
@@ -393,11 +400,13 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Movements · BOX");
   await expect(page.getByText(/20 → 14/)).toBeVisible();
 
-  await page.getByRole("tab", { name: "Today", exact: true }).click();
-  await page.getByLabel("Item, SKU or barcode").fill("123");
-  await click("Search stock at North");
-  await click("Movements · BOX");
-  await expect(page.getByText(/20 → 14/)).toBeVisible();
+  await page.getByRole("tab", { name: "Home", exact: true }).click();
+  await expect(page.getByLabel("Item, SKU or barcode")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Inventory", exact: true }).click();
+  await click("Transfers");
+  await expect(page.getByLabel("Item, SKU or barcode")).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("transfers.png") });
+  await click("Find by reference");
   await page.getByLabel("Transfer reference").fill("move");
   await click("Check transfer");
   for (const amount of [4, 2]) {
@@ -406,7 +415,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
     await click("Confirm receive");
     if (amount === 4) {
       await expect(page.getByText(/Outcome unknown/)).toBeVisible();
-      await click("Refresh locations");
+      await click("Refresh inventory");
       await click("Check operation");
     }
     await expect(

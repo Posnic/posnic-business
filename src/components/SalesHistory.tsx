@@ -1,6 +1,9 @@
+import { reportRange } from "../domain/reportPeriod";
 import React, { useState, useRef, useEffect } from "react";
 import {
+  BackHandler,
   FlatList,
+  TextInput,
   Modal,
   Platform,
   Pressable,
@@ -33,6 +36,7 @@ import { getFormatLocale } from "../i18n";
 import { Button, Card } from "./ui";
 
 type Props = {
+  embedded?: boolean;
   initialId?: string;
   orders: boolean;
   restaurant?: boolean;
@@ -45,16 +49,21 @@ type Props = {
 };
 export function SalesHistory(props: Props) {
   const [filter, setFilter] = useState(!!props.initialId);
+  const [dates, setDates] = useState<ReportRange | null>(null);
   return (
     <History
-      key={String(filter)}
+      key={JSON.stringify([filter, dates])}
+      pickDates={setDates}
       {...props}
-      filtered={filter}
+      range={props.embedded ? dates : props.range}
+      filtered={props.embedded ? !!dates : filter}
       toggle={() => setFilter(!filter)}
     />
   );
 }
 function History({
+  pickDates,
+  embedded,
   initialId,
   orders,
   restaurant,
@@ -66,15 +75,28 @@ function History({
   close,
   filtered,
   toggle,
-}: Props & { filtered: boolean; toggle: () => void }) {
+}: Props & {
+  pickDates: (r: ReportRange | null) => void;
+  filtered: boolean;
+  toggle: () => void;
+}) {
   // The full-screen iOS modal can lose the native safe-area provider.
   // Read the presenting screen's insets before entering the modal.
   const insets = useSafeAreaInsets();
   const ios = Platform.OS === "ios";
-  const Frame = ios ? View : SafeAreaView;
+  const Frame = ios || embedded ? View : SafeAreaView;
   const dark = useColorScheme() === "dark";
   const ink = { color: dark ? "#eef5f6" : "#142f3c", fontSize: 16 };
   const bold = { ...ink, fontWeight: "700" as const, fontSize: 19 };
+  const [picker, setPicker] = useState(false);
+  const [from, setFrom] = useState(range?.from ?? "");
+  const [to, setTo] = useState(range?.to ?? "");
+  const [invalid, setInvalid] = useState(false);
+  const datesLabel = range
+    ? range.from === range.to
+      ? range.from
+      : range.from + " – " + range.to
+    : "All dates";
   const [rows, setRows] = useState<Receipt[]>([]);
   const [view, setView] = useState<
     "all" | "pending" | "delivery" | "pickup" | "dine_in" | "takeaway"
@@ -298,25 +320,131 @@ function History({
       )}
     </>
   );
-  return (
-    <Modal visible onRequestClose={back} animationType="none">
-      <Frame
-        accessibilityViewIsModal
-        style={{
-          flex: 1,
-          backgroundColor: dark ? "#0e202a" : "#f3f7f8",
-          paddingHorizontal: 16,
-          ...(ios
-            ? {
-                paddingTop: insets.top,
-                paddingBottom: insets.bottom,
-                paddingLeft: 16 + insets.left,
-                paddingRight: 16 + insets.right,
-              }
-            : {}),
-        }}
-      >
-        <View style={{ paddingVertical: 10, gap: 6 }}>
+  useEffect(() => {
+    if (!embedded || !id) return;
+    const handler = BackHandler.addEventListener("hardwareBackPress", () => {
+      back();
+      return true;
+    });
+    return () => handler.remove();
+  });
+  const body = (
+    <Frame
+      accessibilityViewIsModal={!embedded}
+      style={{
+        flex: 1,
+        backgroundColor: dark ? "#0e202a" : "#f3f7f8",
+        paddingHorizontal: 16,
+        ...(ios && !embedded
+          ? {
+              paddingTop: insets.top,
+              paddingBottom: insets.bottom,
+              paddingLeft: 16 + insets.left,
+              paddingRight: 16 + insets.right,
+            }
+          : {}),
+      }}
+    >
+      {embedded && picker && (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => setPicker(false)}
+        >
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: "#0006",
+              justifyContent: "center",
+              paddingHorizontal: 16,
+              paddingTop: insets.top + 12,
+              paddingBottom: insets.bottom + 12,
+            }}
+          >
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              style={{
+                flexGrow: 0,
+                backgroundColor: dark ? "#192d38" : "white",
+                borderRadius: 18,
+              }}
+              contentContainerStyle={{ padding: 18, gap: 12 }}
+            >
+              <Text accessibilityRole="header" style={bold}>
+                Sale dates
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                {(
+                  [
+                    ["Today", "today"],
+                    ["Yesterday", "yesterday"],
+                    ["This week", "thisWeek"],
+                    ["This month", "thisMonth"],
+                    ["All dates", "all"],
+                  ] as const
+                ).map(([name, p]) => (
+                  <Button
+                    key={p}
+                    secondary
+                    label={name}
+                    onPress={() => {
+                      setPicker(false);
+                      pickDates(reportRange(p, branch.timezone));
+                    }}
+                  />
+                ))}
+              </View>
+              <Text style={ink}>Custom range · YYYY-MM-DD</Text>
+              {(["From date", "To date"] as const).map((name, i) => (
+                <TextInput
+                  key={name}
+                  accessibilityLabel={name}
+                  placeholder={name}
+                  placeholderTextColor={dark ? "#afc1cb" : "#566a77"}
+                  value={i ? to : from}
+                  onChangeText={i ? setTo : setFrom}
+                  style={[
+                    ink,
+                    {
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: "#789",
+                      padding: 12,
+                      minHeight: 48,
+                    },
+                  ]}
+                />
+              ))}
+              {invalid && (
+                <Text accessibilityRole="alert" style={ink}>
+                  Choose valid dates in order, ending today or earlier.
+                </Text>
+              )}
+              <Button
+                label="Apply dates"
+                onPress={() => {
+                  try {
+                    pickDates(
+                      reportRange("custom", branch.timezone, { from, to }),
+                    );
+                    setPicker(false);
+                  } catch {
+                    setInvalid(true);
+                  }
+                }}
+              />
+              <Button
+                secondary
+                label="Cancel"
+                onPress={() => setPicker(false)}
+              />
+            </ScrollView>
+          </View>
+        </Modal>
+      )}
+      <View style={{ paddingVertical: 10, gap: 6 }}>
+        {(!embedded || id) && (
           <View
             style={{
               flexDirection: "row",
@@ -349,250 +477,285 @@ function History({
               onPress={back}
             />
           </View>
-          <Text style={ink}>
-            {branch.name} · {branch.timezone}
-          </Text>
-        </View>
-        <View style={{ flex: 1, display: id ? "none" : "flex" }}>
-          <FlatList
-            data={shown}
-            keyExtractor={(r) => r.id}
-            contentContainerStyle={{ paddingBottom: 32 }}
-            onEndReachedThreshold={0.35}
-            onEndReached={() => {
-              if (view === "all" && cursor && !pending && !error)
-                void load(undefined, cursor);
-            }}
-            ListHeaderComponent={
-              <View style={{ gap: 10, paddingBottom: 10 }}>
-                <Text style={bold}>
-                  {filtered && range
-                    ? range.from === range.to
-                      ? range.from
-                      : range.from + " – " + range.to
-                    : "All dates"}{" "}
-                  · Newest first
-                </Text>
-                <Text style={ink}>
+        )}
+        <Text style={ink}>
+          {branch.name} · {branch.timezone}
+        </Text>
+      </View>
+      <View style={{ flex: 1, display: id ? "none" : "flex" }}>
+        <FlatList
+          data={shown}
+          keyExtractor={(r) => r.id}
+          contentContainerStyle={{ paddingBottom: 32 }}
+          onEndReachedThreshold={0.35}
+          onEndReached={() => {
+            if (view === "all" && cursor && !pending && !error)
+              void load(undefined, cursor);
+          }}
+          ListHeaderComponent={
+            <View style={{ gap: 10, paddingBottom: 10 }}>
+              {embedded ? (
+                <Text style={[ink, { fontSize: 13, lineHeight: 19 }]}>
                   {orders
-                    ? "Order totals include unpaid and cancelled orders. Check payment status before counting sales. Unsynced orders may be missing."
-                    : "Sorted by issue date. Refunds include later returns. Unsynced bills may be missing."}
+                    ? "Newest first · Check payment before counting orders as sales."
+                    : "Newest first · Refunds include later returns. Unsynced bills may be missing."}
                 </Text>
-                <View
-                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
-                >
-                  {orders && rows.length > 0 && (
-                    <View style={{ gap: 8, width: "100%" }}>
-                      <Text style={ink}>
-                        Showing {shown.length} of {rows.length} loaded orders ·{" "}
-                        {
-                          rows.filter((r) => r.online?.state === "pending")
-                            .length
-                        }{" "}
-                        awaiting approval
-                      </Text>
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          gap: 6,
-                        }}
-                      >
-                        {(
-                          [
-                            "all",
-                            "pending",
-                            "delivery",
-                            "pickup",
-                            "dine_in",
-                            "takeaway",
-                          ] as const
+              ) : (
+                <>
+                  {" "}
+                  <Text style={bold}>
+                    {filtered && range
+                      ? range.from === range.to
+                        ? range.from
+                        : range.from + " – " + range.to
+                      : "All dates"}{" "}
+                    · Newest first
+                  </Text>
+                  <Text style={ink}>
+                    {orders
+                      ? "Order totals include unpaid and cancelled orders. Check payment status before counting sales. Unsynced orders may be missing."
+                      : "Sorted by issue date. Refunds include later returns. Unsynced bills may be missing."}
+                  </Text>
+                </>
+              )}
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {orders && rows.length > 0 && (
+                  <View style={{ gap: 8, width: "100%" }}>
+                    <Text style={ink}>
+                      Showing {shown.length} of {rows.length} loaded orders ·{" "}
+                      {rows.filter((r) => r.online?.state === "pending").length}{" "}
+                      awaiting approval
+                    </Text>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        gap: 6,
+                      }}
+                    >
+                      {(
+                        [
+                          "all",
+                          "pending",
+                          "delivery",
+                          "pickup",
+                          "dine_in",
+                          "takeaway",
+                        ] as const
+                      )
+                        .filter(
+                          (k) =>
+                            restaurant ||
+                            (k !== "dine_in" && k !== "takeaway") ||
+                            rows.some((r) => r.online?.fulfilment === k),
                         )
-                          .filter(
-                            (k) =>
-                              restaurant ||
-                              (k !== "dine_in" && k !== "takeaway") ||
-                              rows.some((r) => r.online?.fulfilment === k),
-                          )
-                          .map((k) => (
-                            <Button
-                              key={k}
-                              secondary={view !== k}
-                              label={
-                                {
-                                  all: "All types",
-                                  pending: "Awaiting approval",
-                                  delivery: "Delivery",
-                                  pickup: "Pickup",
-                                  dine_in: "Dine-in",
-                                  takeaway: "Takeaway",
-                                }[k]
-                              }
-                              onPress={() => setView(k)}
-                            />
-                          ))}
-                      </View>
-                      {!shown.length && (
-                        <Text style={ink}>No matches in loaded orders.</Text>
-                      )}
+                        .map((k) => (
+                          <Button
+                            key={k}
+                            secondary={view !== k}
+                            label={
+                              {
+                                all: "All types",
+                                pending: "Awaiting approval",
+                                delivery: "Delivery",
+                                pickup: "Pickup",
+                                dine_in: "Dine-in",
+                                takeaway: "Takeaway",
+                              }[k]
+                            }
+                            onPress={() => setView(k)}
+                          />
+                        ))}
                     </View>
-                  )}
-                  {range && (
+                    {!shown.length && (
+                      <Text style={ink}>No matches in loaded orders.</Text>
+                    )}
+                  </View>
+                )}
+                {embedded ? (
+                  <Button
+                    secondary
+                    label={datesLabel}
+                    onPress={() => {
+                      const today = reportRange("today", branch.timezone)!;
+                      setFrom(range?.from ?? today.from);
+                      setTo(range?.to ?? today.to);
+                      setInvalid(false);
+                      setPicker(true);
+                    }}
+                  />
+                ) : (
+                  range && (
                     <Button
                       secondary
                       disabled={pending}
-                      label={filtered ? "Show all dates" : "Use report dates"}
+                      label={
+                        filtered
+                          ? "Show all dates"
+                          : embedded
+                            ? "Today"
+                            : "Use report dates"
+                      }
                       onPress={toggle}
                     />
-                  )}
+                  )
+                )}
+                <Button
+                  secondary
+                  disabled={pending}
+                  label={orders ? "Refresh orders" : "Refresh sales"}
+                  onPress={() => void load()}
+                />
+              </View>
+            </View>
+          }
+          renderItem={({ item: r }) => (
+            <Pressable
+              accessibilityRole="button"
+              disabled={pending}
+              onPress={() => void load(r.id)}
+              style={({ pressed }) => ({
+                paddingVertical: 14,
+                gap: 5,
+                borderBottomWidth: 1,
+                borderColor: dark ? "#476472" : "#cddadd",
+                opacity: pressed ? 0.65 : 1,
+              })}
+            >
+              {"orderTotalMinor" in r
+                ? amount("Order " + r.number, r.orderTotalMinor)
+                : amount("Bill " + r.number, r.billedSalesMinor)}
+              {source(r)}
+              <Text style={[ink, { fontSize: 14 }]}>
+                {date(r)} · View details ›
+              </Text>
+              {"refundsMinor" in r && r.refundsMinor > 0 && (
+                <Text style={ink}>Refunded {money(r.refundsMinor)}</Text>
+              )}
+            </Pressable>
+          )}
+          ListFooterComponent={
+            <View style={{ paddingVertical: 14, gap: 10 }}>
+              {status}
+              {!pending &&
+                !error &&
+                (cursor ? (
                   <Button
                     secondary
-                    disabled={pending}
-                    label={orders ? "Refresh orders" : "Refresh sales"}
-                    onPress={() => void load()}
+                    label={orders ? "Load older orders" : "Load older sales"}
+                    onPress={() => void load(undefined, cursor)}
                   />
-                </View>
-              </View>
-            }
-            renderItem={({ item: r }) => (
-              <Pressable
-                accessibilityRole="button"
-                disabled={pending}
-                onPress={() => void load(r.id)}
-                style={({ pressed }) => ({
-                  paddingVertical: 14,
-                  gap: 5,
-                  borderBottomWidth: 1,
-                  borderColor: dark ? "#476472" : "#cddadd",
-                  opacity: pressed ? 0.65 : 1,
-                })}
-              >
-                {"orderTotalMinor" in r
-                  ? amount("Order " + r.number, r.orderTotalMinor)
-                  : amount("Bill " + r.number, r.billedSalesMinor)}
-                {source(r)}
-                <Text style={ink}>{date(r)} · View details ›</Text>
-                {"refundsMinor" in r && r.refundsMinor > 0 && (
-                  <Text style={ink}>Refunded {money(r.refundsMinor)}</Text>
-                )}
-              </Pressable>
-            )}
-            ListFooterComponent={
-              <View style={{ paddingVertical: 14, gap: 10 }}>
-                {status}
-                {!pending &&
-                  !error &&
-                  (cursor ? (
-                    <Button
-                      secondary
-                      label={orders ? "Load older orders" : "Load older sales"}
-                      onPress={() => void load(undefined, cursor)}
-                    />
-                  ) : (
-                    <Text style={ink}>
-                      {rows.length
-                        ? orders
-                          ? "End of orders"
-                          : "End of sales"
-                        : orders
-                          ? "No online orders in this period."
-                          : "No bills issued in this period."}
-                    </Text>
-                  ))}
-              </View>
-            }
-          />
-        </View>
-        {id && (
-          <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 32 }}>
-            {status}
-            {order && (
-              <>
-                <Card>
-                  <Text style={bold}>Order {order.order.number}</Text>
-                  <Text style={ink}>{date(order.order)}</Text>
-                  {source(order.order)}
-                  {amount("Order total", order.order.orderTotalMinor)}
+                ) : (
                   <Text style={ink}>
-                    Order amount before refunds. See All sales for issued bills
-                    and returns.
+                    {rows.length
+                      ? orders
+                        ? "End of orders"
+                        : "End of sales"
+                      : orders
+                        ? "No online orders in this period."
+                        : "No bills issued in this period."}
                   </Text>
-                </Card>
-                {context.capabilities.includes("items.read") && (
-                  <Card>
-                    <Text style={bold}>Items ordered</Text>
-                    {order.lines?.length ? (
-                      order.lines.map((line, i) => (
-                        <Text key={i} style={ink}>
-                          {line.quantity}
-                          {line.unit ? " " + line.unit : ""} × {line.name}
-                        </Text>
-                      ))
-                    ) : (
-                      <Text style={ink}>Item breakdown unavailable.</Text>
-                    )}
-                  </Card>
-                )}
-              </>
-            )}
-            {sale && (
-              <>
+                ))}
+            </View>
+          }
+        />
+      </View>
+      {id && (
+        <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 32 }}>
+          {status}
+          {order && (
+            <>
+              <Card>
+                <Text style={bold}>Order {order.order.number}</Text>
+                <Text style={ink}>{date(order.order)}</Text>
+                {source(order.order)}
+                {amount("Order total", order.order.orderTotalMinor)}
+                <Text style={ink}>
+                  Order amount before refunds. See All sales for issued bills
+                  and returns.
+                </Text>
+              </Card>
+              {context.capabilities.includes("items.read") && (
                 <Card>
-                  <Text style={bold}>Bill {sale.receipt.number}</Text>
-                  <Text style={ink}>{date(sale.receipt)}</Text>
-                  {source(sale.receipt)}
-                  {amount("Billed", sale.receipt.billedSalesMinor)}
-                  {sale.discounts &&
-                    amount("Discount included", sale.discounts.amountMinor)}
-                  {amount(
-                    "Refunds (" + sale.returns.transactions + ")",
-                    sale.receipt.refundsMinor,
+                  <Text style={bold}>Items ordered</Text>
+                  {order.lines?.length ? (
+                    order.lines.map((line, i) => (
+                      <Text key={i} style={ink}>
+                        {line.quantity}
+                        {line.unit ? " " + line.unit : ""} × {line.name}
+                      </Text>
+                    ))
+                  ) : (
+                    <Text style={ink}>Item breakdown unavailable.</Text>
                   )}
-                  {amount("Sales after returns", sale.salesAfterReturnsMinor)}
                 </Card>
-                {sale.payments && (
-                  <Card>
-                    <Text style={bold}>Invoice payments</Text>
-                    {sale.payments.methods.map((m) =>
-                      amount(m.name, m.amountMinor),
-                    )}
-                    {amount("Outstanding", sale.payments.outstandingMinor)}
-                  </Card>
+              )}
+            </>
+          )}
+          {sale && (
+            <>
+              <Card>
+                <Text style={bold}>Bill {sale.receipt.number}</Text>
+                <Text style={ink}>{date(sale.receipt)}</Text>
+                {source(sale.receipt)}
+                {amount("Billed", sale.receipt.billedSalesMinor)}
+                {sale.discounts &&
+                  amount("Discount included", sale.discounts.amountMinor)}
+                {amount(
+                  "Refunds (" + sale.returns.transactions + ")",
+                  sale.receipt.refundsMinor,
                 )}
-                {context.capabilities.includes("items.read") && (
-                  <Card>
-                    <Text style={bold}>Items on this bill</Text>
-                    {sale.items?.length ? (
-                      sale.items.map((i) => (
-                        <View
-                          key={i.itemId}
-                          style={{ gap: 5, paddingVertical: 6 }}
-                        >
-                          {amount(i.name, i.salesAfterReturnsMinor)}
-                          {i.quantities.map((q) => (
-                            <Text key={q.unit} style={ink}>
-                              {formatQuantity(q.soldMilli)} {q.unit} sold ·{" "}
-                              {formatQuantity(q.returnedMilli)} returned
-                            </Text>
-                          ))}
-                          {!!i.refundsMinor && (
-                            <Text style={ink}>
-                              Billed {money(i.billedSalesMinor)} · Refunded{" "}
-                              {money(i.refundsMinor)}
-                            </Text>
-                          )}
-                        </View>
-                      ))
-                    ) : (
-                      <Text style={ink}>Item breakdown unavailable.</Text>
-                    )}
-                  </Card>
-                )}
-              </>
-            )}
-          </ScrollView>
-        )}
-      </Frame>
+                {amount("Sales after returns", sale.salesAfterReturnsMinor)}
+              </Card>
+              {sale.payments && (
+                <Card>
+                  <Text style={bold}>Invoice payments</Text>
+                  {sale.payments.methods.map((m) =>
+                    amount(m.name, m.amountMinor),
+                  )}
+                  {amount("Outstanding", sale.payments.outstandingMinor)}
+                </Card>
+              )}
+              {context.capabilities.includes("items.read") && (
+                <Card>
+                  <Text style={bold}>Items on this bill</Text>
+                  {sale.items?.length ? (
+                    sale.items.map((i) => (
+                      <View
+                        key={i.itemId}
+                        style={{ gap: 5, paddingVertical: 6 }}
+                      >
+                        {amount(i.name, i.salesAfterReturnsMinor)}
+                        {i.quantities.map((q) => (
+                          <Text key={q.unit} style={ink}>
+                            {formatQuantity(q.soldMilli)} {q.unit} sold ·{" "}
+                            {formatQuantity(q.returnedMilli)} returned
+                          </Text>
+                        ))}
+                        {!!i.refundsMinor && (
+                          <Text style={ink}>
+                            Billed {money(i.billedSalesMinor)} · Refunded{" "}
+                            {money(i.refundsMinor)}
+                          </Text>
+                        )}
+                      </View>
+                    ))
+                  ) : (
+                    <Text style={ink}>Item breakdown unavailable.</Text>
+                  )}
+                </Card>
+              )}
+            </>
+          )}
+        </ScrollView>
+      )}
+    </Frame>
+  );
+  return embedded ? (
+    body
+  ) : (
+    <Modal visible onRequestClose={back} animationType="none">
+      {body}
     </Modal>
   );
 }

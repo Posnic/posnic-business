@@ -125,6 +125,7 @@ function Report({
   inventoryOnly,
   refresh,
 }: Props & { refresh: () => void }) {
+  const night = useColorScheme() === "dark";
   const ids = context.branches.map((b) => b.id);
   const [controller] = useState(() => new AbortController());
   const [api] = useState(() =>
@@ -288,12 +289,27 @@ function Report({
     );
   return (
     <View style={{ gap: 12 }}>
-      <Text
-        accessibilityRole="header"
-        style={{ fontWeight: "700", fontSize: 22, color: "#16846c" }}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 6,
+        }}
       >
-        {t("today")}
-      </Text>
+        <Text
+          accessibilityRole="header"
+          style={{
+            fontWeight: "700",
+            fontSize: 21,
+            color: night ? "#eef5fa" : "#172b37",
+          }}
+        >
+          {t("today")}
+        </Text>
+        <Button secondary label="Refresh locations" onPress={refresh} />
+      </View>
       {!branch && companies.length > 1 && (
         <Card>
           <Label>Management view · separate books</Label>
@@ -340,16 +356,45 @@ function Report({
       )}
       {rows.map((r) => (
         <Card key={r.branchId}>
-          <Label>
-            {r.name} · {shortRef(r.branchId, ids)} · {r.currency}
-          </Label>
-          <Label>
-            {t("salesAfterReturns")} ·{" "}
-            {r.netMinor == null
-              ? "—"
-              : formatMoney(r.netMinor, r.currency, r.precision)}
-          </Label>
-
+          {rows.length === 1 ? (
+            <View
+              style={{
+                backgroundColor: night ? "#163b78" : "#124eae",
+                borderRadius: 16,
+                padding: 18,
+                gap: 6,
+              }}
+            >
+              <Text
+                style={{ color: "#e7f2ff", fontSize: 15, fontWeight: "600" }}
+              >
+                {t("salesAfterReturns")}
+              </Text>
+              <Text
+                selectable
+                style={{ color: "#fff", fontSize: 32, fontWeight: "700" }}
+              >
+                {r.netMinor == null
+                  ? "—"
+                  : formatMoney(r.netMinor, r.currency, r.precision)}
+              </Text>
+              <Text style={{ color: "#e7f2ff", fontSize: 14 }}>
+                {r.name} · {r.currency} · {r.coverage}
+              </Text>
+            </View>
+          ) : (
+            <>
+              <Label>
+                {r.name} · {shortRef(r.branchId, ids)} · {r.currency}
+              </Label>
+              <Label>
+                {t("salesAfterReturns")} ·{" "}
+                {r.netMinor == null
+                  ? "—"
+                  : formatMoney(r.netMinor, r.currency, r.precision)}
+              </Label>
+            </>
+          )}
           {r.completedSales != null && (
             <Label>
               {t("issuedBills")} · {r.completedSales}
@@ -385,8 +430,8 @@ function Report({
             </Label>
           )}
           <Label>
-            {r.coverage} · {r.observedAt ? stamp(r.observedAt, r.zone) : "—"} ·{" "}
-            {r.zone}
+            {rows.length > 1 ? r.coverage + " · " : "Updated "}
+            {r.observedAt ? stamp(r.observedAt, r.zone) : "—"} · {r.zone}
           </Label>
 
           {rows.length === 1 &&
@@ -416,20 +461,6 @@ function Report({
           )}
         </Card>
       ))}
-      {rows.length === 1 &&
-        rows[0]!.actions?.includes("stock") &&
-        context.capabilities.includes("stock.read") && (
-          <Inventory
-            key={rows[0]!.branchId}
-            credential={credential}
-            api={api}
-            data={data}
-            id={rows[0]!.branchId}
-            onAccessLost={onAccessLost}
-            signal={controller.signal}
-          />
-        )}
-      <Button secondary label="Refresh locations" onPress={refresh} />
     </View>
   );
 }
@@ -469,11 +500,14 @@ function Inventory({
     [uncertain, setUncertain] = useState(
       () => pending.get(credential)?.get(id) ?? "",
     );
+  const [transferView, showTransfers] = useState(Boolean(uncertain));
+  const [manual, setManual] = useState(false);
   function hold(op: string) {
     const entries = pending.get(credential) ?? new Map<string, string>();
     if (op) entries.set(id, op);
     else entries.delete(id);
     pending.set(credential, entries);
+    if (op) showTransfers(true);
     setUncertain(op);
   }
   const source = data.rows.find((r) => r.branchId === id)!;
@@ -523,7 +557,7 @@ function Inventory({
         if (e instanceof ConnectionError && e.problem === "conflict") {
           hold("");
           say(
-            "Refresh locations and read the latest transfer before trying again.",
+            "Refresh inventory and read the latest transfer before trying again.",
           );
         } else hold(op);
       } else
@@ -566,6 +600,7 @@ function Inventory({
           ? await api.request(data, id, to, reason, lines, op)
           : await api.act(data, detail!, confirm, op, counts, resolution);
       display(result);
+      showTransfers(true);
       justify("");
       setRecent(undefined);
       lookup(result.id);
@@ -622,128 +657,152 @@ function Inventory({
   return (
     <View style={{ gap: 12 }}>
       {notice && <Label>{notice}</Label>}
+      {transfers && (
+        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          <Button
+            label="Stock levels"
+            secondary={transferView}
+            disabled={busy || !!uncertain}
+            onPress={() => showTransfers(false)}
+          />
+          <Button
+            label="Transfers"
+            secondary={!transferView}
+            disabled={busy}
+            onPress={() => {
+              showTransfers(true);
+              if (!recent && !detail)
+                void run(async () => setRecent(await api.recent(data, id)));
+            }}
+          />
+        </View>
+      )}
       {uncertain && (
         <Label>
           Outcome unknown. Check the ledger before another action. Operation{" "}
           {uncertain}
         </Label>
       )}
-      <Card>
-        <Field
-          disabled={busy}
-          label="Item, SKU or barcode"
-          value={query}
-          change={(v) => {
-            search(v);
-            list(undefined);
-            show(undefined);
-          }}
-        />
-        <Button
-          label={"Search stock at " + source.name}
-          disabled={busy || !query.trim() || query.trim().length > 80}
-          onPress={() => find()}
-        />
-        {items?.truncated && (
-          <Label>First 50 matches. Refine the search.</Label>
-        )}
-        {items?.items.length === 0 && <Label>No matching items</Label>}
-        {items?.items.map((i) => (
-          <View key={i.itemId} style={{ gap: 8 }}>
-            <Label>
-              {i.name} · {i.sku} · {i.barcode ?? "—"}
-            </Label>
-            <Label>
-              On hand {i.onHand ?? "—"} {i.unit} · incoming {i.incoming ?? "—"}{" "}
-              · threshold {i.threshold ?? "—"}
-            </Label>
-            {i.threshold != null &&
-              i.onHand != null &&
-              i.onHand <= i.threshold && <Label>{t("lowStock")}</Label>}
-            {i.valueMinor != null && (
+      {!transferView && (
+        <Card>
+          <Field
+            disabled={busy}
+            label="Item, SKU or barcode"
+            value={query}
+            change={(v) => {
+              search(v);
+              list(undefined);
+              show(undefined);
+            }}
+          />
+          <Button
+            label={"Search stock at " + source.name}
+            disabled={busy || !query.trim() || query.trim().length > 80}
+            onPress={() => find()}
+          />
+          {items?.truncated && (
+            <Label>First 50 matches. Refine the search.</Label>
+          )}
+          {items?.items.length === 0 && <Label>No matching items</Label>}
+          {items?.items.map((i) => (
+            <View key={i.itemId} style={{ gap: 8 }}>
               <Label>
-                Approved standard value ·{" "}
-                {formatMoney(i.valueMinor, source.currency, source.precision)}
+                {i.name} · {i.sku} · {i.barcode ?? "—"}
               </Label>
-            )}
-            {i.unitCostMinor != null && (
               <Label>
-                Unit cost{" "}
-                {formatMoney(
-                  i.unitCostMinor,
-                  source.currency,
-                  source.precision,
-                )}
+                On hand {i.onHand ?? "—"} {i.unit} · incoming{" "}
+                {i.incoming ?? "—"} · threshold {i.threshold ?? "—"}
               </Label>
-            )}
-            <Label>
-              {i.observedAt
-                ? stamp(i.observedAt, source.zone)
-                : "Time unavailable"}{" "}
-              · {source.zone}
-            </Label>
-            <Button
-              secondary
-              disabled={busy}
-              label={"Movements · " + i.sku}
-              onPress={() => changes(i.itemId)}
-            />
-            {item === i.itemId && history && (
-              <>
-                {!history.movements.length && <Label>No movements</Label>}
-                {history.movements.map((m) => (
-                  <Label key={m.id}>
-                    {stamp(m.at, source.zone)} ·{" "}
-                    {m.reference ??
-                      shortRef(
-                        m.id,
-                        history.movements.map((v) => v.id),
-                      )}{" "}
-                    · {m.before} → {m.after} ({m.delta > 0 ? "+" : ""}
-                    {m.delta} {i.unit})
-                  </Label>
-                ))}
-                {history.nextCursor && (
-                  <Button
-                    secondary
-                    disabled={busy}
-                    label="Next movements"
-                    onPress={() => changes(item, history.nextCursor!)}
-                  />
-                )}
-              </>
-            )}
-            {create && !uncertain && (
+              {i.threshold != null &&
+                i.onHand != null &&
+                i.onHand <= i.threshold && <Label>{t("lowStock")}</Label>}
+              {i.valueMinor != null && (
+                <Label>
+                  Approved standard value ·{" "}
+                  {formatMoney(i.valueMinor, source.currency, source.precision)}
+                </Label>
+              )}
+              {i.unitCostMinor != null && (
+                <Label>
+                  Unit cost{" "}
+                  {formatMoney(
+                    i.unitCostMinor,
+                    source.currency,
+                    source.precision,
+                  )}
+                </Label>
+              )}
+              <Label>
+                {i.observedAt
+                  ? stamp(i.observedAt, source.zone)
+                  : "Time unavailable"}{" "}
+                · {source.zone}
+              </Label>
               <Button
                 secondary
-                label={"Add " + i.sku + " to request"}
-                disabled={
-                  busy ||
-                  lines.length >= 30 ||
-                  items.truncated ||
-                  !!items.nextCursor ||
-                  items.items.filter(
-                    (x) =>
-                      x.sku === i.sku ||
-                      (!!x.barcode && x.barcode === i.barcode),
-                  ).length !== 1 ||
-                  lines.some((l) => l.sku === i.sku)
-                }
-                onPress={() => update([...lines, { sku: i.sku, quantity: 1 }])}
+                disabled={busy}
+                label={"Movements · " + i.sku}
+                onPress={() => changes(i.itemId)}
               />
-            )}
-          </View>
-        ))}
-        {items?.nextCursor && (
-          <Button
-            secondary
-            label={t("next")}
-            disabled={busy}
-            onPress={() => find(items.nextCursor!)}
-          />
-        )}
-      </Card>
-      {create && !!lines.length && !uncertain && (
+              {item === i.itemId && history && (
+                <>
+                  {!history.movements.length && <Label>No movements</Label>}
+                  {history.movements.map((m) => (
+                    <Label key={m.id}>
+                      {stamp(m.at, source.zone)} ·{" "}
+                      {m.reference ??
+                        shortRef(
+                          m.id,
+                          history.movements.map((v) => v.id),
+                        )}{" "}
+                      · {m.before} → {m.after} ({m.delta > 0 ? "+" : ""}
+                      {m.delta} {i.unit})
+                    </Label>
+                  ))}
+                  {history.nextCursor && (
+                    <Button
+                      secondary
+                      disabled={busy}
+                      label="Next movements"
+                      onPress={() => changes(item, history.nextCursor!)}
+                    />
+                  )}
+                </>
+              )}
+              {create && !uncertain && (
+                <Button
+                  secondary
+                  label={"Add " + i.sku + " to request"}
+                  disabled={
+                    busy ||
+                    lines.length >= 30 ||
+                    items.truncated ||
+                    !!items.nextCursor ||
+                    items.items.filter(
+                      (x) =>
+                        x.sku === i.sku ||
+                        (!!x.barcode && x.barcode === i.barcode),
+                    ).length !== 1 ||
+                    lines.some((l) => l.sku === i.sku)
+                  }
+                  onPress={() =>
+                    update([...lines, { sku: i.sku, quantity: 1 }])
+                  }
+                />
+              )}
+            </View>
+          ))}
+          {items?.nextCursor && (
+            <Button
+              secondary
+              label={t("next")}
+              disabled={busy}
+              onPress={() => find(items.nextCursor!)}
+            />
+          )}
+        </Card>
+      )}
+      {!transferView && create && !!lines.length && !uncertain && (
         <Card>
           <Label>From {name(id)}</Label>
           {eligible.map((d) => (
@@ -790,8 +849,20 @@ function Inventory({
           />
         </Card>
       )}
-      {transfers && (
+      {transfers && transferView && (
         <Card>
+          {create && !uncertain && (
+            <Button
+              label={
+                lines.length
+                  ? "Continue transfer request"
+                  : "Request a transfer"
+              }
+              secondary
+              disabled={busy}
+              onPress={() => showTransfers(false)}
+            />
+          )}
           <Button
             secondary
             label="Recent transfers"
@@ -803,7 +874,22 @@ function Inventory({
           {recent?.map((r) => (
             <Button
               key={r.id}
-              label={r.id + " · " + r.status}
+              label={
+                name(r.from) +
+                " → " +
+                name(r.to) +
+                " · " +
+                r.lines.length +
+                " " +
+                (r.lines.length === 1 ? "item" : "items") +
+                " · " +
+                shortRef(
+                  r.id,
+                  recent.map((row) => row.id),
+                ) +
+                " · " +
+                r.status
+              }
               secondary
               disabled={busy}
               onPress={() => {
@@ -833,20 +919,30 @@ function Inventory({
               }
             />
           )}
-          <Field
-            disabled={busy}
-            label="Transfer reference"
-            value={ref}
-            change={(v) => {
-              lookup(v);
-              display(undefined);
-            }}
-          />
           <Button
-            disabled={busy || !ref.trim()}
-            label="Check transfer"
-            onPress={() => read()}
+            secondary
+            disabled={busy}
+            label={manual ? "Hide reference search" : "Find by reference"}
+            onPress={() => setManual(!manual)}
           />
+          {manual && (
+            <>
+              <Field
+                disabled={busy}
+                label="Transfer reference"
+                value={ref}
+                change={(v) => {
+                  lookup(v);
+                  display(undefined);
+                }}
+              />
+              <Button
+                disabled={busy || !ref.trim()}
+                label="Check transfer"
+                onPress={() => read()}
+              />
+            </>
+          )}
           {detail && (
             <>
               <Label>

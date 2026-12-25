@@ -29,12 +29,19 @@ type Props = {
   credential: Credential;
   select: (id: string, period: Period) => void;
   onAccessLost: () => void;
+  initialOrders?: boolean;
   stock?: boolean;
   period?: Period;
   setPeriod?: (value: Period) => void;
 };
 export function BranchReports(props: Props) {
-  const [mode, change] = useState<Mode>(props.stock ? "Stock" : "Sales");
+  const [mode, change] = useState<Mode>(
+    props.stock
+      ? "Stock"
+      : props.initialOrders && canReadReceipts(props.context)
+        ? "Online orders"
+        : "Sales",
+  );
   const period = props.period ?? "today";
   const [query, type] = useState(""),
     [q, search] = useState("");
