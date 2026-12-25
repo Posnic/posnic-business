@@ -504,6 +504,9 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await page.screenshot({ path: test.info().outputPath("bill-find.png") });
   await page.getByText("Bill Issued-north", { exact: true }).click();
   await expect(page.getByText("Sale details", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Sales after returns", { exact: true }),
+  ).toBeVisible();
   await click("Back to sales");
   await expect(billSearch).toHaveValue("SuEd-No");
   await click("Clear search");
