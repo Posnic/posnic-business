@@ -422,10 +422,23 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await click("Back to overview");
     await click("Online orders");
     await expect(page.getByText("Awaiting approval · Unpaid")).toBeVisible();
+    const filterLayout = async () =>
+      Promise.all(
+        ["All types", "Awaiting approval", "Delivery", "Pickup"].map((name) =>
+          page.getByRole("button", { name, exact: true }).boundingBox(),
+        ),
+      );
+    const initialLayout = await filterLayout();
+    expect(initialLayout.every(Boolean)).toBe(true);
     await click("Pickup");
+    await expect(
+      page.getByRole("button", { name: "Pickup", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText("No matches in loaded orders.")).toBeVisible();
     await expect(page.getByText(/0 awaiting approval/)).toBeVisible();
+    expect(await filterLayout()).toEqual(initialLayout);
     await click("Delivery");
+    expect(await filterLayout()).toEqual(initialLayout);
     await expect(page.getByText("Order Q-7", { exact: true })).toBeVisible();
     await click("Use report dates");
     await page.getByText("Order Q-7", { exact: true }).click();
@@ -653,6 +666,9 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await expect(input).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("reports.png") });
     await press("Pin Item sales");
+    await expect(
+      page.getByRole("button", { name: "Unpin Item sales", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText("Pinned for this session")).toBeVisible();
     await tab("Sales");
     await tab("Reports");

@@ -22,7 +22,8 @@ export function Button({
   label,
   description,
   onPress,
-  secondary = false,
+  selected,
+  secondary = selected === false,
   disabled = false,
   expanded,
 }: {
@@ -30,6 +31,7 @@ export function Button({
   description?: string;
   onPress: () => void;
   secondary?: boolean;
+  selected?: boolean;
   disabled?: boolean;
   expanded?: boolean;
 }) {
@@ -40,13 +42,17 @@ export function Button({
       accessibilityLabel={description ? `${label} · ${description}` : label}
       accessibilityState={{
         disabled,
+        ...(selected === undefined ? {} : { selected }),
         ...(expanded === undefined ? {} : { expanded }),
       }}
+      aria-pressed={selected}
       aria-expanded={expanded}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        // Match the outline of unselected filters so wrapping stays fixed.
+        selected && { borderWidth: 1, borderColor: "transparent" },
         secondary && styles.secondary,
         disabled && styles.disabled,
         pressed && { opacity: 0.75 },

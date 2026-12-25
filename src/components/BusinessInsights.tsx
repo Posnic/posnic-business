@@ -753,6 +753,7 @@ export function BusinessInsights({
                             title
                           }
                           accessibilityHint="Keep frequent reports first for this branch during this session"
+                          aria-pressed={favorites.includes(key)}
                           accessibilityState={{
                             selected: favorites.includes(key),
                           }}

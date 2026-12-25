@@ -565,7 +565,7 @@ function History({
                         .map((k) => (
                           <Button
                             key={k}
-                            secondary={view !== k}
+                            selected={view === k}
                             label={
                               {
                                 all: "All types",
