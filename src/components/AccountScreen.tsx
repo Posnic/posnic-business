@@ -336,10 +336,10 @@ export function AccountScreen({
   }
   async function signOut() {
     if (busy) return;
-    setBusy(true);
     clearConfirmation();
     const saved = credential;
     lock();
+    setBusy(true);
     let remoteFailed = false;
     try {
       if (saved) await revokeSession(saved, { fetcher: businessFetch });
@@ -353,6 +353,7 @@ export function AccountScreen({
       }
       exit.current(remoteFailed ? t("localSignOutOnly") : undefined);
     } catch {
+      setBusy(false);
       setMessage(t("storageUnavailable"));
     }
   }
@@ -457,17 +458,7 @@ export function AccountScreen({
             label={t("signInAgain")}
             secondary
             disabled={busy}
-            onPress={() => {
-              void (async () => {
-                try {
-                  await vault.forget();
-                  await biometrics.disable();
-                  exit.current();
-                } catch {
-                  setMessage(t("storageUnavailable"));
-                }
-              })();
-            }}
+            onPress={() => void signOut()}
           />
         </Card>
       </AuthFrame>
