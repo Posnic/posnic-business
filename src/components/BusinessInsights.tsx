@@ -423,7 +423,11 @@ export function BusinessInsights({
     ...pinned,
     ...eligible.filter(([key]) => !favorites.includes(key!)),
   ];
+  const periodName = insightText(
+    periods.find(([p]) => p === period)?.[1] ?? "Custom range",
+  );
   const choose = (p: ReportPeriod) => {
+    setValidation("");
     if (customerOffset !== undefined) showCustomers(0);
     if (section === "restaurant" && p !== period) openSection(null);
     setPeriod(p);
@@ -492,14 +496,27 @@ export function BusinessInsights({
     );
   return (
     <View testID="business-insights" style={{ gap: 14 }}>
-      {listing && !picker ? (
+      {ownerPilot && !picker ? (
         <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="More dates"
+            accessibilityLabel={insightText("More dates")}
+            accessibilityValue={{
+              text:
+                periodName +
+                " · " +
+                (range
+                  ? range.from === range.to
+                    ? range.from
+                    : range.from + " – " + range.to
+                  : "All dates") +
+                " · " +
+                selected.timezone,
+            }}
             onPress={() => {
               setFrom(range?.from || day);
               setTo(range?.to || day);
+              setValidation("");
               setPicker(true);
             }}
             style={{
@@ -510,9 +527,7 @@ export function BusinessInsights({
               backgroundColor: dark ? "#192d38" : "white",
             }}
           >
-            <Text style={[style, { fontWeight: "700" }]}>
-              {periods.find(([p]) => p === period)?.[1] ?? "Custom range"} ▾
-            </Text>
+            <Text style={[style, { fontWeight: "700" }]}>{periodName} ▾</Text>
             <Text style={[style, { fontSize: 13 }]}>
               {range
                 ? range.from === range.to
@@ -541,10 +556,11 @@ export function BusinessInsights({
           ))}
           <Button
             secondary
-            label={insightText("More dates")}
+            label={picker ? t("cancel") : insightText("More dates")}
             onPress={() => {
               setFrom(range?.from || day);
               setTo(range?.to || day);
+              setValidation("");
               setPicker(!picker);
             }}
           />
@@ -613,7 +629,7 @@ export function BusinessInsights({
           />
         </Card>
       )}
-      {!listing && (
+      {!ownerPilot && (
         <>
           <Text style={style}>
             {range ? `${range.from} — ${range.to}` : "All recorded dates"} ·{" "}
@@ -837,7 +853,15 @@ export function BusinessInsights({
             <Button
               secondary
               label={
-                listing ? "Back to reports" : insightText("Back to overview")
+                listing
+                  ? "Back to reports"
+                  : ownerPilot &&
+                      section === "items" &&
+                      detail.startsWith("item:")
+                    ? value.restaurant
+                      ? "Back to menu sales"
+                      : "Back to item sales"
+                    : insightText("Back to overview")
               }
               onPress={() => setDetail(null)}
             />

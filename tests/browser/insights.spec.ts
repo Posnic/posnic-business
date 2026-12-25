@@ -487,6 +487,10 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     fullPage: true,
   });
   await expect(report.getByTestId("restaurant-service")).toHaveCount(0);
+  if (pilot)
+    await report
+      .getByRole("button", { name: "More dates", exact: true })
+      .click();
   await report.getByRole("button", { name: "Last week", exact: true }).click();
   await expect.poll(() => requests.length).toBe(2);
   const query = requests[1];
@@ -523,6 +527,10 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   await expect(
     report.getByRole("button", { name: /Rice.*750.*2.5 kg/ }),
   ).toBeVisible();
+  if (pilot)
+    await report
+      .getByRole("button", { name: "More dates", exact: true })
+      .click();
   await report.getByRole("button", { name: "Today", exact: true }).click();
   await expect(
     report.getByRole("button", { name: /Fish.*500.*4 plate/ }),
@@ -603,6 +611,9 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
       ).toBeVisible();
     }
     customerEnabled = false;
+    await report
+      .getByRole("button", { name: "More dates", exact: true })
+      .click();
     await report
       .getByRole("button", { name: "Yesterday", exact: true })
       .click();
@@ -705,6 +716,20 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await expect(
       report.getByRole("heading", { name: "Item sales", exact: true }),
     ).toBeVisible();
+    await expect(report.getByRole("button", { name: /Fish/ })).toBeVisible();
+    await expect(
+      report.getByRole("button", { name: "Last week", exact: true }),
+    ).toHaveCount(0);
+    await page.screenshot({
+      path: test.info().outputPath("compact-items.png"),
+    });
+    await press("More dates");
+    await press("Cancel");
+    await expect(
+      report.getByRole("heading", { name: "Item sales", exact: true }),
+    ).toBeVisible();
+    await report.getByRole("button", { name: /Fish/ }).click();
+    await press("Back to item sales");
     await expect(report.getByRole("button", { name: /Fish/ })).toBeVisible();
     await press("‹ All reports");
     await input.fill("");
