@@ -1,3 +1,4 @@
+import { locationLabels } from "../src/domain/locationLabels";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -42,4 +43,19 @@ test("activity preserves real zeroes and omits unavailable fields", () => {
   );
   assert.equal(transferEvent("receive"), "Receipt recorded");
   assert.equal(transferEvent("constructor"), "constructor");
+});
+
+test("unique branches stay compact while ambiguous branch names retain references", () => {
+  const labels = locationLabels(
+    [
+      { name: "North", id: "one" },
+      { name: " north ", id: "two" },
+      { name: "South", id: "three" },
+      { name: "All branches", id: "four" },
+    ],
+    "All branches",
+  );
+  assert.equal(labels.get("one"), "North · one");
+  assert.equal(labels.get("three"), "South");
+  assert.equal(labels.get("four"), "All branches · four");
 });

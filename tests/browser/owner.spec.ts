@@ -319,7 +319,13 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
                 },
               ],
             };
-    else if (path.endsWith("/transfers")) result = { transfers: [] };
+    else if (path.endsWith("/transfers"))
+      result = {
+        transfers: Array.from({ length: 16 }, (_, i) => ({
+          ...detail(),
+          id: i === 15 ? "move" : "other" + i,
+        })),
+      };
     else if (path.endsWith("/transfers/move")) result = detail();
     else if (path.endsWith("/move/receive")) {
       const body = route.request().postDataJSON();
@@ -594,6 +600,17 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Transfers");
   await expect(page.getByLabel("Item, SKU or barcode")).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("transfers.png") });
+  await page.getByRole("button", { name: /move · In transit$/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "North → South" }),
+  ).toBeInViewport();
+  await expect(
+    page.getByRole("button", { name: /other0 · In transit/ }),
+  ).toHaveCount(0);
+  await click("Back to transfers");
+  await expect(
+    page.getByRole("button", { name: /other0 · In transit/ }),
+  ).toBeVisible();
   await click("Find by reference");
   await page.getByLabel("Transfer reference").fill("move");
   await click("Check transfer");
@@ -638,6 +655,10 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   }
   await expect(
     page.getByText("Received · Revision 5", { exact: true }),
+  ).toBeVisible();
+  await click("Back to transfers");
+  await expect(
+    page.getByRole("button", { name: /move · Received$/ }),
   ).toBeVisible();
   expect(posts).toBe(2);
   expect(received).toBe(6);

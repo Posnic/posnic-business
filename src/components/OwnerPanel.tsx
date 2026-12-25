@@ -1,3 +1,4 @@
+import { locationLabels } from "../domain/locationLabels";
 import {
   transferAction,
   transferChange,
@@ -553,13 +554,14 @@ function Inventory({
     [uncertain, setUncertain] = useState(
       () => pending.get(credential)?.get(id) ?? "",
     );
+  const dark = useColorScheme() === "dark";
   const [transferView, showTransfers] = useState(Boolean(uncertain));
   const scroll = React.useContext(ReviewScroll);
   React.useLayoutEffect(() => {
-    if (!confirm) return;
+    if (!confirm && !(transferView && detail)) return;
     Keyboard.dismiss();
     scroll?.current?.scrollTo({ y: 0, animated: false });
-  }, [confirm, scroll]);
+  }, [confirm, scroll, transferView, detail]);
   const [manual, setManual] = useState(false);
   function hold(op: string) {
     const entries = pending.get(credential) ?? new Map<string, string>();
@@ -586,13 +588,21 @@ function Inventory({
   const create = eligible.length > 0;
   const [audit, showAudit] = useState(false);
   const [recent, setRecent] = useState<Transfer[]>();
-  const name = (key: string) =>
-    data.rows.find((r) => r.branchId === key)?.name +
-    " · " +
-    shortRef(
-      key,
-      data.rows.map((r) => r.branchId),
-    );
+  const labels = locationLabels(
+    data.rows.map((r) => ({ id: r.branchId, name: r.name })),
+    t("allBranches"),
+  );
+  const name = (key: string) => labels.get(key) ?? "Unavailable location";
+  function recentTransfers() {
+    display(undefined);
+    setManual(false);
+    showAudit(false);
+    count({});
+    justify("");
+    lookup("");
+    setRecent(undefined);
+    void run(async () => setRecent(await api.recent(data, id)));
+  }
   async function run(task: () => Promise<void>, op?: string) {
     if (lock.current || signal.aborted) return;
     lock.current = true;
@@ -756,7 +766,7 @@ function Inventory({
             disabled={busy}
             onPress={() => {
               showTransfers(true);
-              if (!recent && !detail)
+              if (!recent && !detail && !uncertain)
                 void run(async () => setRecent(await api.recent(data, id)));
             }}
           />
@@ -944,54 +954,53 @@ function Inventory({
       )}
       {transfers && transferView && (
         <Card>
-          {create && !uncertain && (
-            <Button
-              label={
-                lines.length
-                  ? "Continue transfer request"
-                  : "Request a transfer"
-              }
-              secondary
-              disabled={busy}
-              onPress={() => showTransfers(false)}
-            />
+          {!detail && !uncertain && (
+            <>
+              {create && (
+                <Button
+                  label={
+                    lines.length
+                      ? "Continue transfer request"
+                      : "Request a transfer"
+                  }
+                  secondary
+                  disabled={busy}
+                  onPress={() => showTransfers(false)}
+                />
+              )}
+              <Button
+                secondary
+                label="Recent transfers"
+                disabled={busy}
+                onPress={recentTransfers}
+              />
+              {recent?.map((r) => (
+                <Button
+                  key={r.id}
+                  label={name(r.from) + " → " + name(r.to)}
+                  description={
+                    r.lines.length +
+                    " " +
+                    (r.lines.length === 1 ? "item" : "items") +
+                    " · " +
+                    shortRef(
+                      r.id,
+                      recent.map((row) => row.id),
+                    ) +
+                    " · " +
+                    transferStatus(r)
+                  }
+                  secondary
+                  disabled={busy}
+                  onPress={() => {
+                    lookup(r.id);
+                    read(r.id);
+                  }}
+                />
+              ))}
+              {recent?.length === 0 && <Label>No recent transfers here</Label>}
+            </>
           )}
-          <Button
-            secondary
-            label="Recent transfers"
-            disabled={busy}
-            onPress={() =>
-              void run(async () => setRecent(await api.recent(data, id)))
-            }
-          />
-          {recent?.map((r) => (
-            <Button
-              key={r.id}
-              label={
-                name(r.from) +
-                " → " +
-                name(r.to) +
-                " · " +
-                r.lines.length +
-                " " +
-                (r.lines.length === 1 ? "item" : "items") +
-                " · " +
-                shortRef(
-                  r.id,
-                  recent.map((row) => row.id),
-                ) +
-                " · " +
-                transferStatus(r)
-              }
-              secondary
-              disabled={busy}
-              onPress={() => {
-                lookup(r.id);
-                read(r.id);
-              }}
-            />
-          ))}
-          {recent?.length === 0 && <Label>No recent transfers here</Label>}
           {uncertain && (
             <Button
               label="Check operation"
@@ -1012,37 +1021,58 @@ function Inventory({
               }
             />
           )}
-          <Button
-            secondary
-            disabled={busy}
-            label={manual ? "Hide reference search" : "Find by reference"}
-            onPress={() => setManual(!manual)}
-          />
-          {manual && (
+          {!detail && !uncertain && (
             <>
-              <Field
-                disabled={busy}
-                label="Transfer reference"
-                value={ref}
-                change={(v) => {
-                  lookup(v);
-                  display(undefined);
-                }}
-              />
               <Button
-                disabled={busy || !ref.trim()}
-                label="Check transfer"
-                onPress={() => read()}
+                secondary
+                disabled={busy}
+                label={manual ? "Hide reference search" : "Find by reference"}
+                onPress={() => setManual(!manual)}
               />
+              {manual && (
+                <>
+                  <Field
+                    disabled={busy}
+                    label="Transfer reference"
+                    value={ref}
+                    change={(v) => {
+                      lookup(v);
+                      display(undefined);
+                    }}
+                  />
+                  <Button
+                    disabled={busy || !ref.trim()}
+                    label="Check transfer"
+                    onPress={() => read()}
+                  />
+                </>
+              )}
             </>
           )}
-          {detail && (
+          {detail && !uncertain && (
             <>
+              <Button
+                label="Back to transfers"
+                secondary
+                disabled={busy}
+                onPress={recentTransfers}
+              />
+              <Text
+                accessibilityRole="header"
+                style={{
+                  fontSize: 21,
+                  fontWeight: "700",
+                  color: dark ? "#eef5fa" : "#172b37",
+                }}
+              >
+                {name(detail.from)} → {name(detail.to)}
+              </Text>
               <Label>
                 {transferStatus(detail)} · Revision {detail.version}
               </Label>
               <Label>
-                {name(detail.from)} → {name(detail.to)}
+                Reference ·{" "}
+                {shortRef(detail.id, recent?.map((r) => r.id) ?? [detail.id])}
               </Label>
               {detail.status === "disputed" && (
                 <Label>
@@ -1142,6 +1172,12 @@ function Inventory({
                     }}
                   />
                 ))}
+              <Button
+                secondary
+                label="Refresh transfer"
+                disabled={busy}
+                onPress={() => read(detail.id)}
+              />
               {detail.timeline.length > 0 && (
                 <Button
                   secondary

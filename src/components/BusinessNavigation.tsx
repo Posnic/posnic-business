@@ -1,3 +1,4 @@
+import { locationLabels } from "../domain/locationLabels";
 import { FocusField, usePageKeyboard } from "./PageInput";
 import type { ActivityReport } from "./TodayActivity";
 import { CombinedSales } from "./CombinedSales";
@@ -286,27 +287,8 @@ function MenuRow({
   );
 }
 function branchLabels(branches: BusinessContext["branches"]) {
-  const counts = new Map<string, number>();
-  const normalize = (name: string) =>
-    name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
-  for (const { name } of branches) {
-    const key = normalize(name);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const ids = branches.map((b) => b.id);
-  return new Map(
-    branches.map(({ id, name }) => {
-      const key = normalize(name);
-      const ambiguous =
-        counts.get(key)! > 1 || !key || key === normalize(t("allBranches"));
-      return [
-        id,
-        ownerPilot && ambiguous ? name + " · " + shortRef(id, ids) : name,
-      ];
-    }),
-  );
+  return locationLabels(branches, t("allBranches"), ownerPilot);
 }
-
 function Scope() {
   useLocale();
   const model = useModel(),
