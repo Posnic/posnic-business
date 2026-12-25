@@ -567,8 +567,9 @@ function BusinessApp() {
                               autoCorrect={false}
                               keyboardType="url"
                               returnKeyType="go"
-                              onSubmitEditing={() => {
-                                if (!checking) void checkConnection(server);
+                              onSubmitEditing={({ nativeEvent }) => {
+                                if (!checking)
+                                  void checkConnection(nativeEvent.text);
                               }}
                               placeholder="https://shop.example.com"
                               placeholderTextColor={colors.muted}
@@ -636,19 +637,22 @@ function BusinessApp() {
                           />
                         </Card>
                       )}
-                      <Card>
-                        <Text style={styles.title}>{t("readOnly")}</Text>
-                        <Text style={styles.sub}>{t("sampleHelp")}</Text>
-                        <Button
-                          label={t("sample")}
-                          onPress={() => {
-                            cancelConnection();
-                            setStarted(true);
-                            setCommunity(false);
-                            setMessage("");
-                          }}
-                        />
-                      </Card>
+                      {!community && (
+                        <Card>
+                          <Text style={styles.title}>{t("readOnly")}</Text>
+                          <Text style={styles.sub}>{t("sampleHelp")}</Text>
+                          <Button
+                            secondary
+                            label={t("sample")}
+                            onPress={() => {
+                              cancelConnection();
+                              setStarted(true);
+                              setCommunity(false);
+                              setMessage("");
+                            }}
+                          />
+                        </Card>
+                      )}
                     </>
                   ) : (
                     <>

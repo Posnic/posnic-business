@@ -17,7 +17,10 @@ for (const [width, height] of [
         });
       const button = (name: string) =>
         page.getByRole("button", { name, exact: true });
+      await expect(button(en.sample)).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath("welcome.png") });
       await button(en.community).click();
+      await expect(button(en.sample)).toHaveCount(0);
       const input = page.getByRole("textbox", { name: en.serverAddress });
       const signIn = button(en.secureSignIn);
       const error = page.getByRole("alert");
@@ -60,6 +63,7 @@ for (const [width, height] of [
       await button(en.back).click();
       await expect(error).toHaveCount(0);
       await expect(button(en.cloud)).toBeVisible();
+      await expect(button(en.sample)).toBeVisible();
     },
   );
 }
