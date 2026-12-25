@@ -150,7 +150,12 @@ export function validateSummary(input: unknown, context: BusinessContext) {
 export function totals(rows: Location[]) {
   const groups = new Map<
     string,
-    { row: Location; net: number | null; provisional: number | null }
+    {
+      row: Location;
+      count: number;
+      net: number | null;
+      provisional: number | null;
+    }
   >();
   for (const r of rows) {
     const key = JSON.stringify([r.start, r.end, r.currency, r.precision]);
@@ -158,6 +163,7 @@ export function totals(rows: Location[]) {
     const amount = (prior?.provisional ?? 0) + (r.netMinor ?? 0);
     groups.set(key, {
       row: r,
+      count: (prior?.count ?? 0) + 1,
       provisional:
         prior?.provisional === null ||
         r.netMinor == null ||

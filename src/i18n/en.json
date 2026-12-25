@@ -258,7 +258,7 @@
   "registerUnavailable": "Session totals are unavailable. No amount has been assumed.",
   "stockSummaryUnavailable": "Low-stock summary unavailable. This branch needs a recent stock update from its reporting desktop.",
   "stockObservationHelp": "Stored quantities from your desktop. Coverage is incomplete; stock may have changed.",
-  "stockCoverage": "{known} items checked · {unknown} unavailable · {excluded} excluded",
+  "stockCoverage": "Items checked · {known} · {unknown} unavailable · {excluded} excluded",
   "stockNoKnownLow": "No low-stock items in the checked data. Unavailable items may still need attention.",
   "stockListLimit": "Showing {shown} of {total} known low-stock items.",
   "stockItemThreshold": "Item reorder level",

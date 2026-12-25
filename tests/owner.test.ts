@@ -31,6 +31,12 @@ const context: BusinessContext = {
 const data = validateSummary(fixture, context);
 test("shared day balances and separated access", () => {
   assert.equal(totals(data.rows)[0]?.net, 14000);
+  assert.deepEqual(
+    totals(data.rows.map((r, i) => (i ? r : { ...r, currency: "EUR" }))).map(
+      (group) => group.count,
+    ),
+    [1, 2],
+  );
   assert.equal(
     totals(data.rows.filter((r) => r.companyId === "A"))[0]?.net,
     11000,

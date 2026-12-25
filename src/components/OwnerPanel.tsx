@@ -157,7 +157,7 @@ function Report({
 }: Props & { refresh: () => void }) {
   const [seed] = useState(initialStockTerm);
   const night = useColorScheme() === "dark";
-  const ids = context.branches.map((b) => b.id);
+  const names = locationLabels(context.branches, t("allBranches"));
   const [controller] = useState(() => new AbortController());
   const [api] = useState(() =>
     ownerClient(credential, context, {
@@ -169,9 +169,14 @@ function Report({
   const [data, set] = useState<Summary>(),
     [fallback, compare] = useState<Result<"compare">>(),
     [offset, page] = useState(0);
-  const [company, filter] = useState<string>(),
+  const scroll = React.useContext(ReviewScroll);
+  const [company, setCompany] = useState<string>(),
     [sort, order] = useState(false),
     [error, fail] = useState(false);
+  function filter(id?: string) {
+    setCompany(id);
+    scroll?.current?.scrollTo({ y: 0, animated: false });
+  }
   const [expired, expire] = useState(false);
   const lost = useRef(onAccessLost);
   lost.current = onAccessLost;
@@ -248,7 +253,7 @@ function Report({
             <Button
               secondary
               key={b.id}
-              label={b.name + " · " + shortRef(b.id, ids)}
+              label={names.get(b.id) ?? b.name}
               description={
                 r
                   ? [
@@ -360,9 +365,62 @@ function Report({
           onPress={refresh}
         />
       </View>
+      {rows.length > 1 &&
+        totals(rows).map(({ row, count, net, provisional }, i) => {
+          const amount = net ?? provisional;
+          return (
+            <View
+              testID="location-total"
+              key={i}
+              style={{
+                backgroundColor: night ? "#163b78" : "#124eae",
+                borderRadius: 16,
+                padding: 18,
+                gap: 6,
+              }}
+            >
+              <Text
+                style={{ color: "#e7f2ff", fontSize: 15, fontWeight: "600" }}
+              >
+                {t("salesAfterReturns")} · {row.currency}
+              </Text>
+              <Text
+                selectable
+                style={{ color: "#fff", fontSize: 32, fontWeight: "700" }}
+              >
+                {amount === null
+                  ? "—"
+                  : formatMoney(amount, row.currency, row.precision)}
+              </Text>
+              {net === null && (
+                <Text
+                  style={{ color: "#ffefbc", fontSize: 15, fontWeight: "600" }}
+                >
+                  {amount === null
+                    ? "Incomplete branch data"
+                    : t("summaryPartial")}
+                </Text>
+              )}
+              <Text style={{ color: "#e7f2ff", fontSize: 14 }}>
+                {count === 1
+                  ? (names.get(row.branchId) ?? row.name)
+                  : count + " branches"}
+                {company
+                  ? " · Company " + shortRef(company, companies)
+                  : companies.length > 1
+                    ? " · separate books"
+                    : ""}
+              </Text>
+              <Text style={{ color: "#e7f2ff", fontSize: 13 }}>
+                {stamp(row.start, row.zone)} – {stamp(row.end, row.zone)} ·{" "}
+                {row.zone}
+              </Text>
+            </View>
+          );
+        })}
       {!branch && companies.length > 1 && (
         <Card>
-          <Label>Management view · separate books</Label>
+          <Label>Compare branches by company</Label>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             <Button
               secondary={!!company}
@@ -380,29 +438,13 @@ function Report({
           </View>
         </Card>
       )}
+
       {rows.length > 1 && (
-        <Card>
-          {totals(rows).map(({ row, net, provisional }, i) => (
-            <Label key={i}>
-              {stamp(row.start, row.zone)} – {stamp(row.end, row.zone)} ·{" "}
-              {row.zone}
-              {"\n"}
-              {t("salesAfterReturns")} · {row.currency}{" "}
-              {net === null
-                ? provisional === null
-                  ? "— incomplete"
-                  : formatMoney(provisional, row.currency, row.precision) +
-                    " · " +
-                    t("summaryPartial")
-                : formatMoney(net, row.currency, row.precision)}
-            </Label>
-          ))}
-          <Button
-            secondary
-            label={sort ? "Original order" : "Sort by sales"}
-            onPress={() => order(!sort)}
-          />
-        </Card>
+        <Button
+          secondary
+          label={sort ? "Original order" : "Sort by sales"}
+          onPress={() => order(!sort)}
+        />
       )}
       {rows.map((r) => (
         <Card key={r.branchId}>
@@ -429,13 +471,13 @@ function Report({
                   : formatMoney(r.netMinor, r.currency, r.precision)}
               </Text>
               <Text style={{ color: "#e7f2ff", fontSize: 14 }}>
-                {r.name} · {r.currency} · {r.coverage}
+                {names.get(r.branchId) ?? r.name} · {r.currency}
               </Text>
             </View>
           ) : (
             <>
               <Label>
-                {r.name} · {shortRef(r.branchId, ids)} · {r.currency}
+                {names.get(r.branchId) ?? r.name} · {r.currency}
               </Label>
               <Label>
                 {t("salesAfterReturns")} ·{" "}
@@ -482,8 +524,15 @@ function Report({
             </Label>
           )}
           <Label>
-            {rows.length > 1 ? r.coverage + " · " : "Updated "}
-            {r.observedAt ? stamp(r.observedAt, r.zone) : "—"} · {r.zone}
+            {r.coverage === "complete"
+              ? null
+              : r.coverage === "stale"
+                ? t("summaryDelayed") + " · "
+                : r.coverage === "partial"
+                  ? t("summaryPartial") + " · "
+                  : "Sales unavailable · "}
+            Updated {r.observedAt ? stamp(r.observedAt, r.zone) : "—"} ·{" "}
+            {r.zone}
           </Label>
 
           {rows.length === 1 &&
@@ -507,7 +556,7 @@ function Report({
           {!branch && context.branches.length > 1 && (
             <Button
               secondary
-              label={"Open " + r.name + " · " + shortRef(r.branchId, ids)}
+              label={"Open " + (names.get(r.branchId) ?? r.name)}
               onPress={() => select(r.branchId)}
             />
           )}

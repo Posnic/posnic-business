@@ -493,7 +493,19 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Yesterday");
   await expect(page.getByText(/Review decline .*-20.0%/)).toHaveCount(1);
   await page.getByRole("tab", { name: "Home", exact: true }).click();
+  const total = page.getByTestId("location-total");
+  await expect(total).toContainText("140.00");
+  await expect(total).toContainText("3 branches · separate books");
+  await expect(
+    page.getByRole("button", { name: "Open North", exact: true }),
+  ).toBeVisible();
+  await click("Sort by sales");
+  await expect(total).toContainText("140.00");
   await click("Company A");
+  await expect(total).toContainText("Company A");
+  await expect(total).toContainText("110.00");
+  await expect(total).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath("home-company.png") });
   await expect(page.getByText(/110\.00/)).toBeVisible();
   await expect(page.getByText(/Central/)).toHaveCount(0);
   await click("All branches");
