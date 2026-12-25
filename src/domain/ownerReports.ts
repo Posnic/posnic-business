@@ -48,3 +48,46 @@ export function offerEstimate(
     units: profit > 0 ? Math.ceil((10 * (sell - expense)) / profit) : null,
   };
 }
+
+// A scenario uses the owner's quantities, never a forecast or a price update.
+export function compareOffer(
+  price: string,
+  cost: string,
+  percent: string,
+  digits: number,
+  usual: string,
+  expected: string,
+) {
+  const offer = offerEstimate(price, cost, percent, digits);
+  const sell = readAmount(price, digits),
+    expense = readAmount(cost, digits);
+  if (
+    !offer ||
+    !sell ||
+    expense === null ||
+    !/^[1-9]\d{0,5}$/.test(usual) ||
+    !/^(0|[1-9]\d{0,5})$/.test(expected)
+  )
+    return null;
+  const normal = BigInt(sell - expense) * BigInt(usual);
+  const projected = BigInt(offer.profit) * BigInt(expected);
+  const revenue = BigInt(offer.discounted) * BigInt(expected);
+  const change = projected - normal;
+  const match =
+    offer.profit > 0
+      ? (normal + BigInt(offer.profit) - 1n) / BigInt(offer.profit)
+      : null;
+  if (
+    [normal, projected, change, revenue, match ?? 0n].some(
+      (n) => !Number.isSafeInteger(Number(n)),
+    )
+  )
+    return null;
+  return {
+    normal: Number(normal),
+    projected: Number(projected),
+    change: Number(change),
+    revenue: Number(revenue),
+    match: match === null ? null : Number(match),
+  };
+}

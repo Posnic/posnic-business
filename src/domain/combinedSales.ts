@@ -20,13 +20,14 @@ export const hasMore = (f: Feed) =>
   f.streams.some((s) => s.buffer.length || s.cursor !== null);
 
 // A branch with an unknown next head could precede every other remaining bill.
-// Stop there, keeping unconsumed rows until the next lazy request.
+// Refill that branch before choosing the next row, stopping at the page boundary.
 export async function nextBills(
   feed: Feed,
   read: Read,
   signal: AbortSignal,
 ): Promise<Feed> {
   const streams = feed.streams.map((s) => ({ ...s, buffer: [...s.buffer] }));
+  const entries = [...feed.entries];
   const queue = streams.filter((s) => !s.buffer.length && s.cursor !== null);
   async function worker() {
     while (queue.length && !signal.aborted) {
@@ -49,7 +50,7 @@ export async function nextBills(
       )
         throw Error("Invalid continuation");
       const seen = new Set(
-        feed.entries
+        entries
           .filter((e) => e.branch.id === stream.branch.id)
           .map((e) => e.bill.id),
       );
@@ -60,9 +61,13 @@ export async function nextBills(
   }
   await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
   if (signal.aborted) throw Error("Cancelled");
-  const entries = [...feed.entries];
   for (let i = 0; i < 20; i++) {
-    if (streams.some((s) => !s.buffer.length && s.cursor)) break;
+    const depleted = streams.find((s) => !s.buffer.length && s.cursor);
+    if (depleted) {
+      queue.push(depleted);
+      await worker();
+      if (signal.aborted) throw Error("Cancelled");
+    }
     let winner: Stream | undefined;
     for (const s of streams) {
       const head = s.buffer[0];

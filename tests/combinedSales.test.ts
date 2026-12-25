@@ -134,3 +134,53 @@ test("discovery is bounded and a revoked branch fails the whole read", async () 
   );
   assert.equal(all.entries.length, 0);
 });
+
+test("one newer branch receipt does not split a 42-bill feed into short pages", async () => {
+  const calls: number[] = [];
+  const read = async (s: Feed["streams"][number]) => {
+    if (s.branch.id === "north") return { rows: [bill(42)], nextCursor: null };
+    const start = Number(s.cursor ?? 0);
+    calls.push(start);
+    return {
+      rows: Array.from({ length: Math.min(20, 41 - start) }, (_, i) =>
+        bill(41 - start - i),
+      ),
+      nextCursor: start < 40 ? String(start + 20) : null,
+    };
+  };
+  const first = await nextBills(feed("north", "south"), read, signal);
+  assert.equal(first.entries.length, 20);
+  const cancel = new AbortController();
+  await assert.rejects(
+    nextBills(
+      first,
+      async () => {
+        cancel.abort();
+        return null;
+      },
+      cancel.signal,
+    ),
+    /Cancelled/,
+  );
+  assert.equal(first.streams[1]?.buffer.length, 1);
+  await assert.rejects(
+    nextBills(
+      first,
+      async () => ({
+        rows: [{ ...bill(10), id: bill(22).id }],
+        nextCursor: null,
+      }),
+      signal,
+    ),
+    /Repeated bill/,
+  );
+  const second = await nextBills(first, read, signal);
+  assert.equal(second.entries.length, 40);
+  const last = await nextBills(second, read, signal);
+  assert.deepEqual(
+    last.entries.map((e) => e.bill.number),
+    Array.from({ length: 42 }, (_, i) => String(42 - i)),
+  );
+  assert.deepEqual(calls, [0, 20, 40]);
+  assert.equal(hasMore(last), false);
+});

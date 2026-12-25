@@ -5,6 +5,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   page,
   context,
 }) => {
+  test.setTimeout(90000);
   test.skip(process.env.EXPO_PUBLIC_OWNER_PILOT !== "1", "pilot build only");
   await page.setViewportSize({ width: 320, height: 780 });
   const localDay = (offset: number) =>
@@ -275,18 +276,34 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
         truncated: false,
       };
     else if (path.endsWith("/movements"))
-      result = {
-        movements: [
-          {
-            id: "one",
-            at: new Date().toISOString(),
-            delta: -6,
-            before: 20,
-            after: 14,
-            reference: "move",
-          },
-        ],
-      };
+      result =
+        url.searchParams.get("cursor") === "older"
+          ? {
+              truncated: true,
+              movements: [
+                {
+                  id: "two",
+                  at: new Date(Date.now() - 5000).toISOString(),
+                  delta: 8,
+                  before: 12,
+                  after: 20,
+                  reference: "restock",
+                },
+              ],
+            }
+          : {
+              nextCursor: "older",
+              movements: [
+                {
+                  id: "one",
+                  at: new Date().toISOString(),
+                  delta: -6,
+                  before: 20,
+                  after: 14,
+                  reference: "move",
+                },
+              ],
+            };
     else if (path.endsWith("/transfers")) result = { transfers: [] };
     else if (path.endsWith("/transfers/move")) result = detail();
     else if (path.endsWith("/move/receive")) {
@@ -460,6 +477,23 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Search stock at North");
   await click("Movements · BOX");
   await expect(page.getByText(/20 → 14/)).toBeVisible();
+  const ledger = page.getByTestId("movement-history");
+  await click("Stock in");
+  await expect(
+    ledger.getByText("No matches in loaded movements."),
+  ).toBeVisible();
+  await click("Load older movements");
+  await expect(ledger.getByText(/12 → 20/)).toBeVisible();
+  await expect(ledger.getByText(/20 → 14/)).toHaveCount(0);
+  await expect(ledger.getByText(/History is incomplete/)).toBeVisible();
+  await click("Stock out");
+  await expect(ledger.getByText(/20 → 14/)).toBeVisible();
+  await expect(ledger.getByText(/12 → 20/)).toHaveCount(0);
+  await ledger.getByRole("button", { name: "All", exact: true }).click();
+  await expect(ledger.getByText(/12 → 20/)).toBeVisible();
+  await ledger.screenshot({ path: test.info().outputPath("movements.png") });
+  await click("Close movements");
+  await expect(ledger).toHaveCount(0);
 
   await page.getByRole("tab", { name: "Home", exact: true }).click();
   await expect(page.getByLabel("Item, SKU or barcode")).toHaveCount(0);

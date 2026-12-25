@@ -228,6 +228,20 @@ export const movements = z.strictObject({
   nextCursor: z.string().max(1024).nullish(),
   truncated: z.boolean().optional(),
 });
+export type MovementPage = z.infer<typeof movements>;
+export function appendMovements(
+  previous: MovementPage | undefined,
+  page: MovementPage,
+): MovementPage {
+  const rows = [...(previous?.movements ?? []), ...page.movements];
+  if (
+    new Set(rows.map((r) => r.id)).size !== rows.length ||
+    (page.nextCursor &&
+      (!page.movements.length || page.nextCursor === previous?.nextCursor))
+  )
+    throw Error("Invalid movement continuation");
+  return { ...page, movements: rows };
+}
 export const action = z.enum([
   "hold",
   "writeoff",

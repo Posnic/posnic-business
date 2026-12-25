@@ -1,3 +1,4 @@
+import { MovementHistory } from "./MovementHistory";
 import { formatStockQuantity } from "../domain/quantity";
 import type { Location } from "../domain/owner";
 import React, { useEffect, useState, useRef } from "react";
@@ -9,6 +10,7 @@ import type { BusinessContext } from "../domain/contracts";
 import { formatMoney } from "../domain/money";
 import {
   type Summary,
+  appendMovements,
   type Transfer,
   type Action,
   totals,
@@ -604,9 +606,13 @@ function Inventory({
     );
   }
   function changes(key: string, cursor?: string) {
+    const previous = cursor && item === key ? history : undefined;
     pick(key);
-    show(undefined);
-    void run(async () => show(await api.history(data, id, key, cursor)));
+    if (!previous) show(undefined);
+    void run(async () => {
+      const page = await api.history(data, id, key, cursor);
+      if (!signal.aborted) show(appendMovements(previous, page));
+    });
   }
   function read(key = ref) {
     justify("");
@@ -773,29 +779,18 @@ function Inventory({
                 onPress={() => changes(i.itemId)}
               />
               {item === i.itemId && history && (
-                <>
-                  {!history.movements.length && <Label>No movements</Label>}
-                  {history.movements.map((m) => (
-                    <Label key={m.id}>
-                      {stamp(m.at, source.zone)} ·{" "}
-                      {m.reference ??
-                        shortRef(
-                          m.id,
-                          history.movements.map((v) => v.id),
-                        )}{" "}
-                      · {m.before} → {m.after} ({m.delta > 0 ? "+" : ""}
-                      {m.delta} {i.unit})
-                    </Label>
-                  ))}
-                  {history.nextCursor && (
-                    <Button
-                      secondary
-                      disabled={busy}
-                      label="Next movements"
-                      onPress={() => changes(item, history.nextCursor!)}
-                    />
-                  )}
-                </>
+                <MovementHistory
+                  key={item}
+                  history={history}
+                  zone={source.zone}
+                  unit={i.unit}
+                  busy={busy}
+                  older={() => changes(item, history.nextCursor!)}
+                  close={() => {
+                    show(undefined);
+                    pick("");
+                  }}
+                />
               )}
               {create && !uncertain && (
                 <Button

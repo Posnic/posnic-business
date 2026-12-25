@@ -3,6 +3,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   page,
   context,
 }) => {
+  test.setTimeout(90000);
   const origin = "https://insights.example.com",
     branchId = "a".repeat(24),
     businessId = "b".repeat(24);
@@ -664,6 +665,17 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     ] as const)
       await page.getByLabel(key, { exact: true }).fill(v);
     await expect(page.getByText(/Sell 15 units/)).toBeVisible();
+    const comparison = page.getByTestId("offer-comparison");
+    await expect(comparison.getByText(/Profit falls by .*100/)).toBeVisible();
+    await page.getByLabel("Expected units on offer").fill("15");
+    await expect(comparison.getByText("Same gross profit")).toBeVisible();
+    await page.getByRole("button", { name: "5%", exact: true }).click();
+    await expect(
+      comparison.getByText(/Profit increases by .*75/),
+    ).toBeVisible();
+    await comparison.screenshot({
+      path: test.info().outputPath("offer-volume.png"),
+    });
     await page.screenshot({ path: "test-results/offer-preview.png" });
     await page.getByLabel("Discount %", { exact: true }).fill("30");
     await expect(

@@ -5,7 +5,11 @@ import { Card, Button } from "./ui";
 import { getTextAlign } from "../i18n";
 import { formatMoney } from "../domain/money";
 import type { BusinessInsights } from "../domain/businessInsights";
-import { serviceWindows, offerEstimate } from "../domain/ownerReports";
+import {
+  serviceWindows,
+  offerEstimate,
+  compareOffer,
+} from "../domain/ownerReports";
 import type { BusinessContext } from "../domain/contracts";
 
 export function ServiceReport({
@@ -127,6 +131,16 @@ export function OfferPreview({
   const [price, setPrice] = useState(""),
     [cost, setCost] = useState(""),
     [percent, setPercent] = useState("");
+  const [usual, setUsual] = useState("10"),
+    [expected, setExpected] = useState("10");
+  const scenario = compareOffer(
+    price,
+    cost,
+    percent,
+    branch.currencyDigits,
+    usual,
+    expected,
+  );
   const result = offerEstimate(price, cost, percent, branch.currencyDigits);
   const money = (n: number) =>
     formatMoney(n, branch.currency, branch.currencyDigits);
@@ -166,12 +180,22 @@ export function OfferPreview({
         {branch.name} · {branch.currency}
       </Text>
       <Text style={ink}>
-        Try a discount before publishing. Enter amounts before tax and fees.
-        Values stay on this screen and do not change checkout prices.
+        Compare a discount with your usual sales. Enter amounts before tax and
+        fees. Values stay on this screen and do not change checkout prices.
       </Text>
       {field("Selling price", price, setPrice)}
       {field("Cost per unit", cost, setCost)}
       {field("Discount %", percent, setPercent)}
+      <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+        {["5", "10", "15", "20"].map((n) => (
+          <Button
+            key={n}
+            secondary={percent !== n}
+            label={n + "%"}
+            onPress={() => setPercent(n)}
+          />
+        ))}
+      </View>
       {result ? (
         <View style={{ gap: 10 }} accessibilityLiveRegion="polite">
           <Text style={[ink, { fontWeight: "700" }]}>
@@ -180,11 +204,58 @@ export function OfferPreview({
           <Text style={ink}>
             Gross profit per unit · {money(result.profit)}
           </Text>
-          <Text style={ink}>
-            {result.units === null
-              ? "No positive gross profit remains."
-              : `Sell ${result.units} units at this price to match the gross profit of 10 at full price.`}
+          <Text
+            accessibilityRole="header"
+            style={{ ...ink, fontSize: 19, fontWeight: "700" }}
+          >
+            Compare gross profit
           </Text>
+          {field("Usual units sold", usual, setUsual)}
+          {field("Expected units on offer", expected, setExpected)}
+          <Text style={ink}>
+            Use the same number of days for both estimates.
+          </Text>
+          {result.profit <= 0 && (
+            <Text style={ink}>No positive gross profit remains.</Text>
+          )}
+          {scenario ? (
+            <View
+              testID="offer-comparison"
+              style={{
+                gap: 8,
+                padding: 14,
+                borderRadius: 14,
+                backgroundColor: dark ? "#1a3340" : "#eef4fa",
+              }}
+            >
+              <Text style={ink}>
+                Full-price profit · {money(scenario.normal)}
+              </Text>
+              <Text style={ink}>Offer revenue · {money(scenario.revenue)}</Text>
+              <Text style={ink}>
+                Offer gross profit · {money(scenario.projected)}
+              </Text>
+              <Text style={{ ...ink, fontWeight: "700" }}>
+                {scenario.change === 0
+                  ? "Same gross profit"
+                  : (scenario.change > 0
+                      ? "Profit increases by "
+                      : "Profit falls by ") + money(Math.abs(scenario.change))}
+              </Text>
+              {scenario.match !== null && (
+                <Text style={ink}>
+                  Sell {scenario.match}{" "}
+                  {scenario.match === 1 ? "unit" : "units"} at this price to
+                  match the gross profit of {usual} at full price.
+                </Text>
+              )}
+            </View>
+          ) : (
+            <Text accessibilityRole="alert" style={ink}>
+              Use whole quantities up to 999,999 with at least one usual unit.
+              Reduce amounts if totals are too large.
+            </Text>
+          )}
         </View>
       ) : (
         <Text style={ink}>
@@ -199,6 +270,8 @@ export function OfferPreview({
           setPrice("");
           setCost("");
           setPercent("");
+          setUsual("10");
+          setExpected("10");
         }}
       />
     </Card>

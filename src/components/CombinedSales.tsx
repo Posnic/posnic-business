@@ -4,6 +4,7 @@ import {
   Text,
   TextInput,
   FlatList,
+  Keyboard,
   Pressable,
   useColorScheme,
 } from "react-native";
@@ -199,6 +200,7 @@ function List({
       <FlatList
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: 16 }}
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         data={shown}
         keyExtractor={(e) => e.branch.id + ":" + e.bill.id}
@@ -261,7 +263,10 @@ function List({
           return (
             <Pressable
               accessibilityRole="button"
-              onPress={() => open(item)}
+              onPress={() => {
+                Keyboard.dismiss();
+                open(item);
+              }}
               style={{
                 gap: 5,
                 paddingVertical: 15,
