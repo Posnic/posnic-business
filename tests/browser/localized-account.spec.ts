@@ -108,7 +108,12 @@ test("Tamil account tabs wrap and changing language preserves the authenticated 
     page.getByRole("heading", { name: "Language", exact: true }).first(),
   ).toBeVisible();
   await page.getByRole("link", { name: "Go back", exact: true }).click();
-  await page.getByRole("tab", { name: "Today", exact: true }).click();
+  await page
+    .getByRole("tab", {
+      name: process.env.EXPO_PUBLIC_OWNER_PILOT === "1" ? "Home" : "Today",
+      exact: true,
+    })
+    .click();
   await expect(
     page.getByRole("heading", { name: account.businessName }),
   ).toBeVisible();
