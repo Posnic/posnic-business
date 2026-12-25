@@ -27,7 +27,7 @@ import { reportRange } from "../domain/reportPeriod";
 type Props = {
   context: BusinessContext;
   credential: Credential;
-  select: (id: string, period: Period) => void;
+  select: (id: string, period: Period, stockTerm?: string) => void;
   onAccessLost: () => void;
   initialOrders?: boolean;
   stock?: boolean;
@@ -71,7 +71,9 @@ export function BranchReports(props: Props) {
               ]}
               maxLength={80}
               accessibilityLabel="Item or SKU across branches"
-              placeholder="Item or SKU"
+              placeholder="Exact item, SKU or barcode"
+              autoCorrect={false}
+              autoCapitalize="none"
               placeholderTextColor={dark ? "#aac2cc" : "#536774"}
               value={query}
               onChangeText={(s) => {
@@ -150,6 +152,10 @@ export function BranchReports(props: Props) {
           {...props}
           mode={mode}
           period={period}
+          retrySku={(value) => {
+            type(value);
+            search(value);
+          }}
           q={q}
           ink={ink}
         />
@@ -165,11 +171,13 @@ function Results({
   mode,
   period,
   q,
+  retrySku,
   ink,
 }: Props & {
   mode: Mode;
   period: Period;
   q: string;
+  retrySku: (value: string) => void;
   ink: { color: string; fontSize: number };
 }) {
   const [snapshot, save] = useState<Snapshot>(),
@@ -233,7 +241,7 @@ function Results({
     <Button
       secondary
       label={"Open " + b.name + " · " + label(b.id)}
-      onPress={() => select(b.id, period)}
+      onPress={() => select(b.id, period, mode === "Stock" ? q : undefined)}
     />
   );
   const manager = context.capabilities.includes("reporting.manage");
@@ -497,7 +505,19 @@ function Results({
               before requesting a transfer. Confirm physical stock first.
             </Text>
             {!balances.length && (
-              <Text style={ink}>No matching stock in available results.</Text>
+              <>
+                <Text style={ink}>
+                  No exact match in available results. Check capital letters or
+                  enter the barcode.
+                </Text>
+                {q !== q.toUpperCase() && q.toUpperCase().length <= 80 && (
+                  <Button
+                    secondary
+                    label={"Try " + q.toUpperCase()}
+                    onPress={() => retrySku(q.toUpperCase())}
+                  />
+                )}
+              </>
             )}
           </Card>
           {balances.slice(0, limit).map((r, i) => (

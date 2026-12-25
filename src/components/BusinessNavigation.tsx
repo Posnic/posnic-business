@@ -775,6 +775,11 @@ function Stock() {
     focused = useIsFocused(),
     navigation = useNavigation<NativeStackScreenProps<Routes>["navigation"]>();
   const [refresh, setRefresh] = useState<RefreshBinding>(null);
+  const [lookup, handoff] = useState<{ id: string; term: string }>();
+  // Only the panel mounted by this explicit drill-down may consume the term.
+  useEffect(() => {
+    if (lookup) handoff(undefined);
+  }, [lookup]);
   return (
     <Page top refresh={refresh}>
       {ownerPilot && <Heading>Inventory</Heading>}
@@ -784,6 +789,9 @@ function Stock() {
         model.context.capabilities.includes("overview.read") &&
         (model.branch || model.context.branches.length === 1) && (
           <OwnerPanel
+            initialStockTerm={
+              lookup?.id === model.branch ? lookup?.term : undefined
+            }
             inventoryOnly
             key={JSON.stringify([
               model.context,
@@ -810,7 +818,10 @@ function Stock() {
               context={model.context}
               credential={model.credential}
               onAccessLost={model.onAccessLost}
-              select={model.setBranch}
+              select={(id, _, term) => {
+                if (term) handoff({ id, term });
+                model.setBranch(id);
+              }}
               stock
             />
           ) : (

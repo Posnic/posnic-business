@@ -251,30 +251,33 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
         })),
       };
     } else if (path.endsWith("/owner/v1/stock"))
-      result = {
-        items: [
-          {
-            name: "Packing box",
-            sku: "BOX",
-            itemId: "box",
-            unit: "each",
-            barcode: "123",
-            onHand:
-              url.searchParams.get("q") === "EMPTY"
-                ? url.searchParams.get("branchId") === "north"
-                  ? 0
-                  : null
-                : url.searchParams.get("branchId") === "south"
-                  ? 20
-                  : 14,
-            low: url.searchParams.get("branchId") !== "south",
-            incoming: 0,
-            threshold: 15,
-            observedAt: new Date().toISOString(),
-          },
-        ],
-        truncated: false,
-      };
+      result =
+        url.searchParams.get("q") === "box"
+          ? { items: [], truncated: false }
+          : {
+              items: [
+                {
+                  name: "Packing box",
+                  sku: "BOX",
+                  itemId: "box",
+                  unit: "each",
+                  barcode: "123",
+                  onHand:
+                    url.searchParams.get("q") === "EMPTY"
+                      ? url.searchParams.get("branchId") === "north"
+                        ? 0
+                        : null
+                      : url.searchParams.get("branchId") === "south"
+                        ? 20
+                        : 14,
+                  low: url.searchParams.get("branchId") !== "south",
+                  incoming: 0,
+                  threshold: 15,
+                  observedAt: new Date().toISOString(),
+                },
+              ],
+              truncated: false,
+            };
     else if (path.endsWith("/movements"))
       result =
         url.searchParams.get("cursor") === "older"
@@ -419,11 +422,25 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await expect(page.getByText(/Black tea/)).toBeVisible();
   await click("Back to orders");
   await page.getByRole("tab", { name: "Inventory", exact: true }).click();
-  await page.getByLabel("Item or SKU across branches").fill("BOX");
+  await page.getByLabel("Item or SKU across branches").fill("box");
   await click("Compare stock levels");
+  await click("Try BOX");
   await expect(page.getByText(/BOX .*on hand/)).toHaveCount(3);
 
   await expect(page.getByText(/Review transfer from South/)).toHaveCount(1);
+  await click("Open North · north");
+  await expect(page.getByLabel("Item, SKU or barcode")).toHaveValue("BOX");
+  await expect(page.getByText(/On hand 14 each/)).toBeVisible();
+  await page.getByLabel("Item, SKU or barcode").fill("box");
+  await click("Search stock at North");
+  await click("Try BOX");
+  await expect(page.getByText(/On hand 14 each/)).toBeVisible();
+  await click("North · north");
+  await page
+    .getByRole("button", { name: "All branches", exact: true })
+    .last()
+    .click();
+  await expect(page.getByLabel("Item or SKU across branches")).toHaveValue("");
   await page.getByLabel("Item or SKU across branches").fill("EMPTY");
   await click("Compare stock levels");
   await expect(page.getByText(/BOX .*0 each on hand/)).toHaveCount(1);

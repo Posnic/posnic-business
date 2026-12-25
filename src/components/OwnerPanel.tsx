@@ -41,6 +41,7 @@ type Props = {
   onAccessLost: () => void;
   select: (id: string) => void;
   inventoryOnly?: boolean;
+  initialStockTerm?: string;
   onPrimary?: (branch: string | null) => void;
   reviewStock?: () => void;
   reviewApprovals?: () => void;
@@ -130,11 +131,13 @@ function Report({
   onAccessLost,
   select,
   inventoryOnly,
+  initialStockTerm,
   onPrimary,
   reviewStock,
   reviewApprovals,
   refresh,
 }: Props & { refresh: () => void }) {
+  const [seed] = useState(initialStockTerm);
   const night = useColorScheme() === "dark";
   const ids = context.branches.map((b) => b.id);
   const [controller] = useState(() => new AbortController());
@@ -290,6 +293,7 @@ function Report({
       <View style={{ gap: 12 }}>
         <Label>Movements and transfers · {source.name}</Label>
         <Inventory
+          initialTerm={seed}
           key={source.branchId}
           credential={credential}
           api={api}
@@ -496,6 +500,7 @@ function Report({
 }
 
 function Inventory({
+  initialTerm,
   credential,
   api,
   data,
@@ -504,13 +509,14 @@ function Inventory({
   signal,
 }: {
   credential: Credential;
+  initialTerm?: string;
   api: Client;
   data: Summary;
   id: string;
   onAccessLost: () => void;
   signal: AbortSignal;
 }) {
-  const [query, search] = useState(""),
+  const [query, search] = useState(initialTerm ?? ""),
     [items, list] = useState<Result<"search">>(),
     [history, show] = useState<Result<"history">>(),
     [item, pick] = useState("");
@@ -598,12 +604,13 @@ function Inventory({
       review(undefined);
     }
   }
-  function find(cursor?: string) {
+  useEffect(() => {
+    if (initialTerm) find();
+  }, []);
+  function find(cursor?: string, term = query.trim()) {
     list(undefined);
     show(undefined);
-    void run(async () =>
-      list(await api.search(data, id, query.trim(), cursor)),
-    );
+    void run(async () => list(await api.search(data, id, term, cursor)));
   }
   function changes(key: string, cursor?: string) {
     const previous = cursor && item === key ? history : undefined;
@@ -737,7 +744,26 @@ function Inventory({
           {items?.truncated && (
             <Label>First 50 matches. Refine the search.</Label>
           )}
-          {items?.items.length === 0 && <Label>No matching items</Label>}
+          {items?.items.length === 0 && (
+            <>
+              <Label>
+                No exact match. Check capital letters or enter the barcode.
+              </Label>
+              {query.trim() !== query.trim().toUpperCase() &&
+                query.trim().toUpperCase().length <= 80 && (
+                  <Button
+                    secondary
+                    disabled={busy}
+                    label={"Try " + query.trim().toUpperCase()}
+                    onPress={() => {
+                      const term = query.trim().toUpperCase();
+                      search(term);
+                      find(undefined, term);
+                    }}
+                  />
+                )}
+            </>
+          )}
           {items?.items.map((i) => (
             <View key={i.itemId} style={{ gap: 8 }}>
               <Label>
