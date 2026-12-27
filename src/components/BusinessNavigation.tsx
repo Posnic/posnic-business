@@ -24,6 +24,7 @@ import React, {
   useState,
 } from "react";
 import {
+  UIManager,
   Modal,
   Platform,
   Pressable,
@@ -1339,6 +1340,16 @@ function Branches({
       )}
       {(ownerPilot || model.context.branches.length > 10) && (
         <TextInput
+          // Android Tab can move focus to a result before Enter selects it.
+          // Dismiss the keyboard on the outgoing field while it is mounted.
+          onBlur={
+            Platform.OS === "android"
+              ? ({ nativeEvent: { target } }) => {
+                  if (typeof target === "number")
+                    UIManager.dispatchViewManagerCommand(target, "blur", []);
+                }
+              : undefined
+          }
           accessibilityLabel="Find branch"
           placeholder="Find branch"
           placeholderTextColor={dark ? "#afbdc9" : "#546775"}
