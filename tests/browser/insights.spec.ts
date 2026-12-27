@@ -707,6 +707,43 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await press("Online orders");
     await page.getByText("Order Q-7", { exact: true }).click();
     await expect(page.getByText("2 box × Black tea")).toBeVisible();
+    // At double text size, the detail header must scroll away with the
+    // content. Wide labels must not leave a one-line reading area.
+    const originalSize = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.evaluate(() => {
+      for (const node of document.querySelectorAll<HTMLElement>(
+        '[dir="auto"]',
+      )) {
+        const style = getComputedStyle(node),
+          size = parseFloat(style.fontSize),
+          line = parseFloat(style.lineHeight);
+        node.dataset.previousStyle = node.style.cssText;
+        node.style.fontSize = size * 2 + "px";
+        if (Number.isFinite(line)) node.style.lineHeight = line * 2 + "px";
+      }
+    });
+    const salesTab = page.getByRole("tab", { name: "Sales", exact: true });
+    await expect(salesTab).toBeVisible();
+    await expect
+      .poll(async () => (await salesTab.boundingBox())!.height)
+      .toBeLessThan(90);
+    const item = page.getByText("2 box × Black tea");
+    await item.scrollIntoViewIfNeeded();
+    await expect(item).toBeInViewport({ ratio: 0.9 });
+    await expect(
+      page.getByRole("tab", { name: "Reports", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("large-order.png") });
+    await page.evaluate(() => {
+      for (const node of document.querySelectorAll<HTMLElement>(
+        "[data-previous-style]",
+      )) {
+        node.style.cssText = node.dataset.previousStyle!;
+        delete node.dataset.previousStyle;
+      }
+    });
+    await page.setViewportSize(originalSize);
     await press("Back to orders");
     await tab("Reports");
     const input = page.getByLabel("Search reports");

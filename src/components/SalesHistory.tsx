@@ -430,6 +430,49 @@ function History({
     return () => handler.remove();
   });
   const hasScope = embedded && context.branches.length > 1;
+  const header = (
+    <View style={{ paddingVertical: hasScope && !id ? 5 : 10, gap: 6 }}>
+      {(!embedded || id) && (
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <Text accessibilityRole="header" style={bold}>
+            {orders
+              ? id
+                ? "Order details"
+                : "Online orders"
+              : id
+                ? "Sale details"
+                : "All sales"}
+          </Text>
+          <Button
+            secondary
+            label={
+              orders
+                ? id
+                  ? "Back to orders"
+                  : "Close orders"
+                : id
+                  ? "Back to sales"
+                  : "Close sales"
+            }
+            onPress={back}
+          />
+        </View>
+      )}
+      {(!hasScope || id) && (
+        <Text style={ink}>
+          {branch.name} · {branch.timezone}
+        </Text>
+      )}
+    </View>
+  );
   const body = (
     <Frame
       accessibilityViewIsModal={!embedded}
@@ -447,47 +490,7 @@ function History({
           : {}),
       }}
     >
-      <View style={{ paddingVertical: hasScope && !id ? 5 : 10, gap: 6 }}>
-        {(!embedded || id) && (
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 8,
-            }}
-          >
-            <Text accessibilityRole="header" style={bold}>
-              {orders
-                ? id
-                  ? "Order details"
-                  : "Online orders"
-                : id
-                  ? "Sale details"
-                  : "All sales"}
-            </Text>
-            <Button
-              secondary
-              label={
-                orders
-                  ? id
-                    ? "Back to orders"
-                    : "Close orders"
-                  : id
-                    ? "Back to sales"
-                    : "Close sales"
-              }
-              onPress={back}
-            />
-          </View>
-        )}
-        {(!hasScope || id) && (
-          <Text style={ink}>
-            {branch.name} · {branch.timezone}
-          </Text>
-        )}
-      </View>
+      {!id && header}
       <View style={{ flex: 1, display: id ? "none" : "flex" }}>
         <FlatList
           keyboardDismissMode="on-drag"
@@ -720,6 +723,7 @@ function History({
       </View>
       {id && (
         <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 32 }}>
+          {header}
           {status}
           {order && (
             <>

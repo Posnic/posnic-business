@@ -1184,6 +1184,9 @@ function Home() {
   }
   const [labelHeight, setLabelHeight] = useState(18 * fontScale);
   useEffect(() => setLabelHeight(18 * fontScale), [locale, fontScale, width]);
+  // Keep each destination reachable when enlarged labels would consume
+  // the content area. The tab retains its full accessibility name.
+  const compactTabs = ownerPilot && labelHeight > 48;
   return (
     <Tab.Navigator
       backBehavior="initialRoute"
@@ -1194,11 +1197,13 @@ function Home() {
         tabBarStyle: {
           backgroundColor: colors.card,
           borderTopColor: colors.border,
-          height: Math.max(70, 42 + labelHeight) + insets.bottom,
+          height:
+            (compactTabs ? 56 : Math.max(70, 42 + labelHeight)) + insets.bottom,
           paddingTop: 4,
           paddingBottom: Math.max(4, insets.bottom),
         },
         tabBarAccessibilityLabel: tabLabel(route.name),
+        tabBarShowLabel: !compactTabs,
         tabBarLabelPosition: "below-icon",
         tabBarLabel: ({ color }) => (
           <Text
