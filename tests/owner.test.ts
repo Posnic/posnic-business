@@ -282,3 +282,47 @@ test("location labels expand when short references collide", () => {
   const ids = ["a".repeat(18) + "123456", "b".repeat(18) + "123456"];
   assert.notEqual(shortRef(ids[0]!, ids), shortRef(ids[1]!, ids));
 });
+
+test("optional owner denial requires a fresh unchanged context and no earlier grant", async () => {
+  for (const [status, fresh, expected] of [
+    [403, context, "unsupported"],
+    [403, { ...context, branches: context.branches.slice(1) }, "accessChanged"],
+    [403, { ...context, capabilities: ["overview.read"] }, "accessChanged"],
+    [403, { ...context, accountId: "other" }, "accessChanged"],
+    [403, null, "accessChanged"],
+    [401, context, "signInRequired"],
+    [200, context, "accessChanged"],
+  ] as const) {
+    let code: number = status,
+      reads = 0;
+    const session = { ...credential };
+    const api = () =>
+      ownerClient(session, context, {
+        fetcher: async (url) => {
+          const path = new URL(String(url)).pathname;
+          if (path.endsWith("/discovery"))
+            return Response.json({
+              product: "posnic-business",
+              apiVersion: 1,
+              issuer: credential.origin,
+              authorization: "business-pkce-v1",
+              audience: "posnic-business",
+              reporting: "bounded-summary-v2",
+              owner: "owner-v1",
+            });
+          if (path.endsWith("/context")) {
+            reads++;
+            return Response.json(fresh, { status: fresh ? 200 : 404 });
+          }
+          assert.ok(path.endsWith("/owner/v1/summary"));
+          return Response.json(code === 200 ? fixture : {}, { status: code });
+        },
+      });
+    if (status === 200) {
+      await api().summary();
+      code = 403;
+    }
+    await assert.rejects(api().summary(), { problem: expected });
+    assert.equal(reads, status === 403 ? 1 : 0);
+  }
+});

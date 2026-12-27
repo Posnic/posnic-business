@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type BusinessContext } from "../domain/contracts";
+import { contextSchema, type BusinessContext } from "../domain/contracts";
 import {
   validatePreparedOverview,
   branchDay,
@@ -28,6 +28,7 @@ import {
   type Options,
 } from "./businessConnection";
 export const ownerPilot = process.env.EXPO_PUBLIC_OWNER_PILOT === "1";
+const grantedSessions = new WeakSet<Credential>();
 export function ownerClient(
   credential: Credential,
   context: BusinessContext,
@@ -129,7 +130,34 @@ export function ownerClient(
           .owner !== "owner-v1"
       )
         throw new ConnectionError("unsupported");
-      return validateSummary(await call("/summary"), context);
+      let raw: unknown;
+      try {
+        raw = await call("/summary");
+      } catch (error) {
+        // Owner grants are separate from ordinary branch reports. Never
+        // downgrade a session that previously held an owner grant.
+        if (
+          !(
+            error instanceof ConnectionError &&
+            error.problem === "accessChanged"
+          ) ||
+          grantedSessions.has(credential)
+        )
+          throw error;
+        const current = await client.context().catch(() => null);
+        if (
+          current &&
+          !grantedSessions.has(credential) &&
+          Date.parse(expiresAt) > Date.now() &&
+          JSON.stringify(contextSchema.parse(context)) ===
+            JSON.stringify(current)
+        )
+          throw new ConnectionError("unsupported");
+        throw error;
+      }
+      const summary = validateSummary(raw, context);
+      grantedSessions.add(credential);
+      return summary;
     },
     async compare(offset: number) {
       assertAccess(context.capabilities.includes("overview.read"));
