@@ -5,6 +5,7 @@ export function formatMoney(
   currency: string,
   digits: number,
   locale = getFormatLocale(),
+  currencyDisplay: "symbol" | "code" = "symbol",
 ) {
   if (!Number.isSafeInteger(minor))
     throw new Error("Money must be safe integer minor units");
@@ -12,6 +13,7 @@ export function formatMoney(
     throw new Error("Invalid currency precision");
   const formatter = new Intl.NumberFormat(locale, {
     style: "currency",
+    currencyDisplay,
     currency,
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,

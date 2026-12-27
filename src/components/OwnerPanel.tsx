@@ -1,3 +1,4 @@
+import { branchSnapshot } from "../domain/branchSnapshot";
 import { locationLabels } from "../domain/locationLabels";
 import {
   transferAction,
@@ -243,40 +244,43 @@ function Report({
         onPress={refresh}
       />
     );
-  if (fallback)
+  if (fallback) {
+    const rows = fallback.map((report, i) => {
+      const branch = context.branches[offset + i]!;
+      const name = names.get(branch.id) ?? branch.name;
+      if (!report)
+        return { branch, label: name, description: t("summaryUnavailable") };
+      const snapshot = branchSnapshot(report, branch.timezone);
+      return {
+        branch,
+        label: name + " · " + snapshot.amount,
+        description:
+          snapshot.when +
+          "\n" +
+          t(
+            report.freshness.state === "partial"
+              ? "summaryPartial"
+              : "summaryDelayed",
+          ),
+      };
+    });
+    const shared =
+      rows.length > 1 &&
+      fallback.every(Boolean) &&
+      rows.every((row) => row.description === rows[0]!.description);
     return (
       <Card>
         <Label>{t("salesAfterReturns")}</Label>
-        {fallback.map((r, i) => {
-          const b = context.branches[offset + i]!;
-          return (
-            <Button
-              secondary
-              key={b.id}
-              label={names.get(b.id) ?? b.name}
-              description={
-                r
-                  ? [
-                      r.businessDate,
-                      r.currency,
-                      formatMoney(
-                        r.salesAfterReturnsMinor,
-                        r.currency,
-                        r.currencyDigits,
-                      ),
-                      t(
-                        r.freshness.state === "partial"
-                          ? "summaryPartial"
-                          : "summaryDelayed",
-                      ),
-                      r.preparedAt,
-                    ].join(" · ")
-                  : t("summaryUnavailable")
-              }
-              onPress={() => select(b.id)}
-            />
-          );
-        })}
+        {shared && <Label>{rows[0]!.description}</Label>}
+        {rows.map(({ branch, label, description }) => (
+          <Button
+            secondary
+            key={branch.id}
+            label={label}
+            description={shared ? undefined : description}
+            onPress={() => select(branch.id)}
+          />
+        ))}
         {offset > 0 && (
           <Button
             label={t("previous")}
@@ -298,6 +302,7 @@ function Report({
         <Button secondary label={t("refresh")} onPress={refresh} />
       </Card>
     );
+  }
   if (unsupported) return null;
   if (!data || !data.rows.length)
     return branch || context.branches.length === 1 ? null : (
