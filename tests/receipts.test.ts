@@ -76,6 +76,42 @@ test("a receipt must reconcile and cannot include unauthorized items or payments
   const check = (data: unknown) =>
     validateReceipts(data, context, "c", range, bill.id);
   check(value);
+  const facts = { customer: "Example", staff: "Sample", lines: null };
+  const allowed: BusinessContext = {
+    ...context,
+    capabilities: [...context.capabilities, "items.read"],
+  };
+  const verify = (fields: unknown, ctx = allowed, optIn = true) =>
+    validateReceipts(
+      { ...value, facts: fields },
+      ctx,
+      "c",
+      range,
+      bill.id,
+      false,
+      optIn,
+    );
+  verify(facts);
+  assert.throws(() => verify(facts, context));
+  assert.throws(() => verify(facts, allowed, false));
+  assert.throws(() =>
+    verify({ ...facts, customer: "contact@example.invalid" }),
+  );
+  assert.throws(() => verify({ ...facts, email: "private" }));
+  assert.throws(() =>
+    verify({
+      ...facts,
+      lines: [
+        {
+          name: "Tea",
+          quantity: "1",
+          unit: "box",
+          unitPriceMinor: 500,
+          taxMinor: 0,
+        },
+      ],
+    }),
+  );
   for (const change of [
     { receipt: { ...bill, id: "a".repeat(24) } },
     { salesAfterReturnsMinor: 4000 },

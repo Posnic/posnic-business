@@ -56,6 +56,7 @@ const discoverySchema = z
     wordingProfiles: z.literal("published-wording-v1").optional(),
     itemReporting: z.literal("bounded-items-v1").optional(),
     onlineOrders: z.literal("online-orders-v1").optional(),
+    receiptFacts: z.literal("receipt-facts-v1").optional(),
     salesReporting: z.literal("receipt-history-v1").optional(),
     customerReporting: z.literal("customer-sales-v1").optional(),
     rankedItemPaging: z.literal("ranked-items-v1").optional(),
@@ -187,6 +188,7 @@ export async function discoverBusinessServer(
     rankedItems?: boolean;
     sales?: boolean;
     orders?: boolean;
+    receiptFacts?: boolean;
     customers?: boolean;
     approvals?: boolean;
     registerSessions?: boolean;
@@ -203,6 +205,7 @@ export async function discoverBusinessServer(
   if (options.wording) query.set("wording", "1");
   if (options.insights) query.set("insights", "1");
   if (options.rankedItems) query.set("rankedItems", "1");
+  if (options.receiptFacts) query.set("receiptFacts", "1");
   if (options.orders) query.set("orders", "1");
   if (options.sales) query.set("sales", "1");
   if (options.customers) {
@@ -265,7 +268,11 @@ export function createReportingClient(
         insights: true,
         sales: true,
         orders: true,
+        receiptFacts: Boolean(id && !request.orders),
       });
+      const facts = Boolean(
+        id && !request.orders && discovery.receiptFacts === "receipt-facts-v1",
+      );
       const supportsOrders = discovery.onlineOrders === "online-orders-v1";
       if (
         (request.orders && !supportsOrders) ||
@@ -275,6 +282,7 @@ export function createReportingClient(
       const query = new URLSearchParams({
         branchId,
         ...(range ?? { period: "all" }),
+        ...(facts ? { receiptFacts: "1" } : {}),
         ...(supportsOrders
           ? { orders: request.orders ? "only" : "include" }
           : {}),
@@ -293,6 +301,7 @@ export function createReportingClient(
         range,
         id,
         request.orders,
+        facts,
       );
     },
     async insights(

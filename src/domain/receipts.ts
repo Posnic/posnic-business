@@ -45,9 +45,42 @@ const page = common
       .nullable(),
   })
   .strict();
+const recordedName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(254)
+  .refine((s) => !s.includes("@") && s.replace(/\D/g, "").length < 7);
+const recordedAmount = z.number().int().safe().nonnegative().nullable();
+const facts = z
+  .object({
+    customer: recordedName.nullable(),
+    staff: recordedName.nullable(),
+    lines: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1).max(300),
+            unit: z.string().trim().min(1).max(32),
+            quantity: z
+              .string()
+              .max(30)
+              .regex(/^\d+(?:\.\d{1,3})?$/)
+              .refine((s) => Number(s) > 0),
+            unitPriceMinor: recordedAmount,
+            taxMinor: recordedAmount,
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(1000)
+      .nullable(),
+  })
+  .strict();
 const detail = common
   .extend({
     receipt,
+    facts: facts.optional(),
     items: z.array(item).nullable(),
     ...insightsSchema.pick({
       discounts: true,
@@ -96,6 +129,7 @@ export function validateReceipts(
   range: ReportRange | null,
   id?: string,
   orders = false,
+  requestedFacts = false,
 ) {
   const result = orders
     ? id
@@ -148,6 +182,11 @@ export function validateReceipts(
     const { receipt: r, items, payments, returns } = result;
     if (
       r.id !== id ||
+      (result.facts &&
+        (!requestedFacts ||
+          ((result.facts.customer || result.facts.lines) &&
+            !context.capabilities.includes("items.read")) ||
+          (result.facts.lines && (!items?.length || r.refundsMinor > 0)))) ||
       returns.amountMinor !== r.refundsMinor ||
       result.salesAfterReturnsMinor !== r.billedSalesMinor - r.refundsMinor ||
       (items &&

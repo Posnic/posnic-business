@@ -50,6 +50,9 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
         ...(url.searchParams.has("sales")
           ? {
               salesReporting: "receipt-history-v1",
+              ...(url.searchParams.get("receiptFacts") === "1"
+                ? { receiptFacts: "receipt-facts-v1" }
+                : {}),
               ...(url.searchParams.get("orders") === "1"
                 ? { onlineOrders: "online-orders-v1" }
                 : {}),
@@ -150,6 +153,15 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
             : {
                 ...base,
                 receipt: make(Number(path.split("/").pop())),
+                ...(url.searchParams.get("receiptFacts") === "1"
+                  ? {
+                      facts: {
+                        customer: "Sample buyer",
+                        staff: "Sample staff",
+                        lines: null,
+                      },
+                    }
+                  : {}),
                 discounts: null,
                 payments: null,
                 returns: { amountMinor: 10000, transactions: 1 },
@@ -688,6 +700,9 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await findBill.fill("");
     await press("With refunds");
     await page.getByText("Bill T-21", { exact: true }).click();
+    await expect(page.getByText("Customer · Sample buyer")).toBeVisible();
+    await expect(page.getByText("Sales staff · Sample staff")).toBeVisible();
+    await expect(page.getByText("Original bill lines")).toHaveCount(0);
     await expect(page.getByText("5 box sold · 1 returned")).toBeVisible();
     await press("Back to sales");
     await expect(page.getByText("Showing 19 of 20 loaded bills")).toBeVisible();

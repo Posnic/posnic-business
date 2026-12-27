@@ -210,6 +210,7 @@ function History({
   const [cursor, setCursor] = useState<string | null>(null);
   const [id, select] = useState<string>();
   const [order, setOrder] = useState<OrderDetail>();
+  const [lineLimit, setLineLimit] = useState(20);
   const [sale, setSale] = useState<SaleDetail>();
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
@@ -329,6 +330,7 @@ function History({
       if ("order" in result) {
         setOrder(result);
       } else if ("receipt" in result) {
+        setLineLimit(20);
         setSale(result);
       } else {
         if (
@@ -760,6 +762,12 @@ function History({
                 <Text style={bold}>Bill {sale.receipt.number}</Text>
                 <Text style={ink}>{date(sale.receipt)}</Text>
                 {source(sale.receipt)}
+                {sale.facts?.customer && (
+                  <Text style={ink}>Customer · {sale.facts.customer}</Text>
+                )}
+                {sale.facts?.staff && (
+                  <Text style={ink}>Sales staff · {sale.facts.staff}</Text>
+                )}
                 {amount("Billed", sale.receipt.billedSalesMinor)}
                 {sale.discounts &&
                   amount("Discount included", sale.discounts.amountMinor)}
@@ -769,6 +777,34 @@ function History({
                 )}
                 {amount("Sales after returns", sale.salesAfterReturnsMinor)}
               </Card>
+              {sale.facts?.lines && (
+                <Card>
+                  <Text style={bold}>Original bill lines</Text>
+                  {sale.facts.lines.slice(0, lineLimit).map((line, index) => (
+                    <View key={index} style={{ gap: 4, paddingVertical: 6 }}>
+                      <Text style={bold}>{line.name}</Text>
+                      <Text style={ink}>
+                        {line.quantity} {line.unit} ·{" "}
+                        {line.unitPriceMinor === null
+                          ? "Unit price unavailable"
+                          : money(line.unitPriceMinor) + " each"}
+                      </Text>
+                      <Text style={ink}>
+                        {line.taxMinor === null
+                          ? "Line tax unavailable"
+                          : "Line tax · " + money(line.taxMinor)}
+                      </Text>
+                    </View>
+                  ))}
+                  {sale.facts.lines.length > lineLimit && (
+                    <Button
+                      secondary
+                      label="Show more bill lines"
+                      onPress={() => setLineLimit((limit) => limit + 20)}
+                    />
+                  )}
+                </Card>
+              )}
               {sale.payments && (
                 <Card>
                   <Text style={bold}>Invoice payments</Text>
