@@ -94,21 +94,39 @@ test("Tamil account tabs wrap and changing language preserves the authenticated 
     label.style.fontSize = "24px";
     label.style.lineHeight = "36px";
   });
-  await expect
-    .poll(async () => (await bar.boundingBox())!.height)
-    .toBeGreaterThan(originalHeight);
-  const labelBox = (await inboxLabel.boundingBox())!,
-    tabBox = (await inboxTab.boundingBox())!;
-  expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(
-    tabBox.y + tabBox.height + 1,
-  );
+  if (process.env.EXPO_PUBLIC_OWNER_PILOT === "1") {
+    await expect(inboxLabel).toHaveCount(0);
+    expect((await bar.boundingBox())!.height).toBeLessThan(originalHeight);
+    for (const name of [ta.today, ta.inbox, ta.more]) {
+      const destination = page.getByRole("tab", { name, exact: true });
+      await expect(destination).toBeInViewport({ ratio: 0.95 });
+      const bounds = (await destination.boundingBox())!;
+      expect(Math.min(bounds.height, bounds.width)).toBeGreaterThanOrEqual(44);
+      await destination.click();
+      await expect(destination).toHaveAttribute("aria-selected", "true");
+    }
+  } else {
+    await expect
+      .poll(async () => (await bar.boundingBox())!.height)
+      .toBeGreaterThan(originalHeight);
+    const labelBox = (await inboxLabel.boundingBox())!,
+      tabBox = (await inboxTab.boundingBox())!;
+    expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(
+      tabBox.y + tabBox.height + 1,
+    );
+  }
   await page.getByRole("button", { name: ta.language, exact: true }).click();
   await page.getByRole("radio", { name: "English", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Language", exact: true }).first(),
   ).toBeVisible();
   await page.getByRole("link", { name: "Go back", exact: true }).click();
-  await page.getByRole("tab", { name: "Today", exact: true }).click();
+  await page
+    .getByRole("tab", {
+      name: process.env.EXPO_PUBLIC_OWNER_PILOT === "1" ? "Home" : "Today",
+      exact: true,
+    })
+    .click();
   await expect(
     page.getByRole("heading", { name: account.businessName }),
   ).toBeVisible();

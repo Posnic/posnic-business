@@ -256,6 +256,7 @@
   "registerSummary": "Overzicht van de kassasessie",
   "registerCloseHelp": "Een overzicht per kassasessie, na synchronisatie en verwerking. Dit is geen afsluitrapport voor het hele bedrijf.",
   "registerUnavailable": "De sessietotalen zijn niet beschikbaar. Er is geen bedrag aangenomen.",
+  "stockSummaryUnavailable": "Het overzicht van lage voorraden is niet beschikbaar. Dit filiaal heeft recente voorraadgegevens van de rapportagecomputer nodig.",
   "stockObservationHelp": "Opgeslagen aantallen van uw desktop. De dekking is onvolledig; de voorraad kan zijn veranderd.",
   "stockCoverage": "{known} artikelen gecontroleerd · {unknown} niet beschikbaar · {excluded} uitgesloten",
   "stockNoKnownLow": "Geen lage voorraad in de gecontroleerde gegevens. Niet-beschikbare artikelen kunnen nog aandacht vereisen.",

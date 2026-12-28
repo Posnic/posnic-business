@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import {
+  revokeSession,
   startAuthorization,
   checkAuthorization,
 } from "../src/services/authorization";
@@ -197,4 +198,24 @@ test("a substituted browser page or password-bearing grant is rejected", async (
         }),
     }),
   );
+});
+
+test("leaving a new session requires the issuing tenant to confirm revocation", async () => {
+  const session = { origin, token: "t".repeat(43) };
+  await revokeSession(session, {
+    fetcher: async (input, init) => {
+      assert.equal(String(input), origin + "/api/business/v1/session");
+      assert.equal(init?.method, "DELETE");
+      assert.equal(
+        new Headers(init?.headers).get("authorization"),
+        "Bearer " + session.token,
+      );
+      return json({ revoked: true });
+    },
+  });
+  for (const result of [{ revoked: false }, {}, { revoked: 1 }]) {
+    await assert.rejects(
+      revokeSession(session, { fetcher: async () => json(result) }),
+    );
+  }
 });

@@ -256,6 +256,7 @@
   "registerSummary": "Résumé de session de caisse",
   "registerCloseHelp": "Un résumé par session de caisse, après synchronisation et préparation. Il ne couvre pas la clôture de tout l’établissement.",
   "registerUnavailable": "Les totaux de la session sont indisponibles. Aucun montant n’a été supposé.",
+  "stockSummaryUnavailable": "Le récapitulatif des stocks faibles est indisponible. Cette agence a besoin de données de stock récentes du poste de reporting.",
   "stockObservationHelp": "Quantités enregistrées sur votre ordinateur. Couverture incomplète ; le stock peut avoir changé.",
   "stockCoverage": "{known} articles vérifiés · {unknown} indisponibles · {excluded} exclus",
   "stockNoKnownLow": "Aucun stock faible parmi les articles vérifiés. Les articles indisponibles peuvent nécessiter une vérification.",

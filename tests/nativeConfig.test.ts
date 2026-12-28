@@ -105,3 +105,19 @@ test("iOS privacy modifies the installed SDK template once and refuses conflicti
     /Review AppDelegate/,
   );
 });
+
+test("Metro separates owner pilot transforms from default builds", () => {
+  const version = (flag: string) =>
+    execFileSync(
+      process.execPath,
+      ["-e", "process.stdout.write(require('./metro.config.js').cacheVersion)"],
+      {
+        env: { ...process.env, EXPO_PUBLIC_OWNER_PILOT: flag },
+        encoding: "utf8",
+        windowsHide: true,
+      },
+    );
+  const standard = version("0");
+  assert.equal(version(""), standard);
+  assert.notEqual(version("1"), standard);
+});

@@ -1,3 +1,4 @@
+import { ownerPilot } from "../services/owner";
 import { useLocale } from "../i18n/useLocale";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Text, View, StyleSheet, useColorScheme } from "react-native";
@@ -25,12 +26,14 @@ import {
 
 export type RefreshBinding = { run: () => void; busy: boolean } | null;
 export function LiveOverview({
+  compact = false,
   credential,
   context,
   branch,
   onAccessLost,
   onRefreshBinding,
 }: {
+  compact?: boolean;
   credential: Credential;
   context: BusinessContext;
   branch: string | null;
@@ -38,6 +41,8 @@ export function LiveOverview({
   onRefreshBinding: (binding: RefreshBinding) => void;
 }) {
   useLocale();
+  const [showRegister, toggleRegister] = useState(false);
+  const [expanded, expand] = useState(false);
   const [snapshot, setSnapshot] = useState<OverviewSnapshot | null>(null);
   const [, tick] = useState(0);
   const [busy, setBusy] = useState(false),
@@ -52,6 +57,7 @@ export function LiveOverview({
     color: dark ? "#eef5fa" : "#172b37",
     textAlign: getTextAlign(),
   };
+  const heroInk = ownerPilot ? { ...ink, color: "#ffffff" } : ink;
   const scope = resolveBranchScope(context, branch);
   const identity = snapshotScope(
     credential.origin,
@@ -198,13 +204,28 @@ export function LiveOverview({
   useEffect(() => () => onRefreshBinding(null), [onRefreshBinding]);
   if (!context.capabilities.includes("overview.read") || !selected.length)
     return null;
+  if (compact && !showRegister)
+    return (
+      <Button
+        secondary
+        label="View register summary"
+        onPress={() => toggleRegister(true)}
+      />
+    );
   const money = (amount: number) =>
     formatMoney(amount, summary!.currency, summary!.currencyDigits);
   return (
     <View style={{ gap: 14 }}>
+      {compact && (
+        <Button
+          secondary
+          label="Hide register summary"
+          onPress={() => toggleRegister(false)}
+        />
+      )}
       <View style={styles.row}>
         <Text accessibilityRole="header" style={[styles.title, ink]}>
-          {t("today")}
+          {ownerPilot ? "Register summary" : t("today")}
         </Text>
         {allowed && (
           <Button
@@ -233,15 +254,23 @@ export function LiveOverview({
           <View
             style={[
               styles.hero,
-              { backgroundColor: dark ? "#153e3a" : "#e0f4ed" },
+              {
+                backgroundColor: ownerPilot
+                  ? dark
+                    ? "#163b78"
+                    : "#124eae"
+                  : dark
+                    ? "#153e3a"
+                    : "#e0f4ed",
+              },
             ]}
           >
-            <Text style={[styles.text, ink]}>{t("salesAfterReturns")}</Text>
-            <Text selectable style={[styles.amount, ink]}>
+            <Text style={[styles.text, heroInk]}>{t("salesAfterReturns")}</Text>
+            <Text selectable style={[styles.amount, heroInk]}>
               {money(summary.salesAfterReturnsMinor)}
             </Text>
-            <Text style={[styles.text, ink]}>{t("includingTax")}</Text>
-            <Text style={[styles.text, ink]}>
+            <Text style={[styles.text, heroInk]}>{t("includingTax")}</Text>
+            <Text style={[styles.text, heroInk]}>
               {t("salesCheckedTime", {
                 date: summary.businessDate,
                 time: new Intl.DateTimeFormat(getFormatLocale(), {
@@ -251,6 +280,39 @@ export function LiveOverview({
                 }).format(new Date(summary.freshness.checkedAt)),
               })}
             </Text>
+            {ownerPilot && (
+              <View
+                style={[
+                  styles.row,
+                  {
+                    borderTopWidth: 1,
+                    borderColor: "#ffffff66",
+                    paddingTop: 10,
+                  },
+                ]}
+              >
+                <View style={{ flexShrink: 1 }}>
+                  <Text style={[styles.text, heroInk]}>{t("issuedBills")}</Text>
+                  <Text style={[styles.label, heroInk]}>
+                    {summary.completedSales}
+                  </Text>
+                </View>
+                <View style={{ flexShrink: 1 }}>
+                  <Text style={[styles.text, heroInk]}>
+                    Average billed sale
+                  </Text>
+                  <Text style={[styles.label, heroInk]}>
+                    {summary.completedSales
+                      ? money(
+                          Math.round(
+                            summary.billedSalesMinor / summary.completedSales,
+                          ),
+                        )
+                      : "—"}
+                  </Text>
+                </View>
+              </View>
+            )}
           </View>
           <Card>
             <Text accessibilityRole="header" style={[styles.label, ink]}>
@@ -262,32 +324,43 @@ export function LiveOverview({
             </Text>
             <Text style={[styles.text, ink]}>{t("summaryCompleteness")}</Text>
           </Card>
-          <Card>
-            <Text accessibilityRole="header" style={[styles.label, ink]}>
-              {t("salesBreakdown")}
-            </Text>
-            <View style={styles.row}>
-              <Text style={[styles.text, ink]}>{t("billedSales")}</Text>
-              <Text selectable style={[styles.label, ink]}>
-                {money(summary.billedSalesMinor)}
+          {ownerPilot && (
+            <Button
+              secondary
+              label={t("salesBreakdown")}
+              description={t("issuedBills") + " · " + summary.completedSales}
+              expanded={expanded}
+              onPress={() => expand(!expanded)}
+            />
+          )}
+          {(!ownerPilot || expanded) && (
+            <Card>
+              <Text accessibilityRole="header" style={[styles.label, ink]}>
+                {t("salesBreakdown")}
               </Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={[styles.text, ink]}>{t("returnsOnDay")}</Text>
-              <Text selectable style={[styles.label, ink]}>
-                {money(summary.refundsMinor)}
-              </Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={[styles.text, ink]}>{t("issuedBills")}</Text>
-              <Text selectable style={[styles.label, ink]}>
-                {new Intl.NumberFormat(getFormatLocale()).format(
-                  summary.completedSales,
-                )}
-              </Text>
-            </View>
-            <Text style={[styles.text, ink]}>{t("salesDefinition")}</Text>
-          </Card>
+              <View style={styles.row}>
+                <Text style={[styles.text, ink]}>{t("billedSales")}</Text>
+                <Text selectable style={[styles.label, ink]}>
+                  {money(summary.billedSalesMinor)}
+                </Text>
+              </View>
+              <View style={styles.row}>
+                <Text style={[styles.text, ink]}>{t("returnsOnDay")}</Text>
+                <Text selectable style={[styles.label, ink]}>
+                  {money(summary.refundsMinor)}
+                </Text>
+              </View>
+              <View style={styles.row}>
+                <Text style={[styles.text, ink]}>{t("issuedBills")}</Text>
+                <Text selectable style={[styles.label, ink]}>
+                  {new Intl.NumberFormat(getFormatLocale()).format(
+                    summary.completedSales,
+                  )}
+                </Text>
+              </View>
+              <Text style={[styles.text, ink]}>{t("salesDefinition")}</Text>
+            </Card>
+          )}
         </>
       ) : (
         <Card>

@@ -20,6 +20,9 @@ test("approved Business connection shows only real scope and revokes on sign-out
   let inboxRead = false;
   let notificationRevision = 0;
   let scheduleMode = "daily";
+  const pilot = process.env.EXPO_PUBLIC_OWNER_PILOT === "1";
+  const home = pilot ? "Home" : "Today";
+  const reports = pilot ? "Reports" : "Insights";
   let trendMode = false;
   let itemHistoryIncomplete = false;
   const trendDays: string[] = [];
@@ -369,7 +372,7 @@ test("approved Business connection shows only real scope and revokes on sign-out
   });
   trendMode = true;
   const trends = page.getByTestId("business-trends");
-  await page.getByRole("tab", { name: "Insights", exact: true }).click();
+  await page.getByRole("tab", { name: reports, exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Previous 7 days" }),
   ).toBeVisible();
@@ -501,10 +504,16 @@ test("approved Business connection shows only real scope and revokes on sign-out
   await items.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(items.getByText("Verified tea", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("tab", { name: "Today", exact: true }).click();
+  await page.getByRole("tab", { name: home, exact: true }).click();
   await expect(trends).toHaveCount(0);
   await expect(items).toHaveCount(0);
-  for (const name of ["Today", "Insights", "Inbox", "More"]) {
+  for (const name of [
+    home,
+    ...(pilot ? ["Sales"] : []),
+    reports,
+    "Inbox",
+    "More",
+  ]) {
     const label = page
       .getByRole("tab", { name, exact: true })
       .getByText(name, { exact: true });
@@ -618,7 +627,7 @@ test("approved Business connection shows only real scope and revokes on sign-out
   await page
     .getByRole("button", { name: "Close desktop settings", exact: true })
     .click();
-  await page.getByRole("tab", { name: "Today", exact: true }).click();
+  await page.getByRole("tab", { name: home, exact: true }).click();
   await expect(page.getByText("₹75.00", { exact: true })).toHaveCount(0);
   summaryUnavailable = true;
   await page.getByRole("button", { name: "Refresh", exact: true }).click();

@@ -256,6 +256,7 @@
   "registerSummary": "Resumo da sessão de caixa",
   "registerCloseHelp": "Um resumo por sessão de caixa, após sincronização e preparação. Não é um relatório de fecho de todo o negócio.",
   "registerUnavailable": "Os totais da sessão estão indisponíveis. Nenhum valor foi presumido.",
+  "stockSummaryUnavailable": "O resumo de estoque baixo está indisponível. A filial precisa de dados recentes de estoque do computador de relatórios.",
   "stockObservationHelp": "Quantidades registadas no computador. A cobertura está incompleta; o stock pode ter mudado.",
   "stockCoverage": "{known} artigos verificados · {unknown} indisponíveis · {excluded} excluídos",
   "stockNoKnownLow": "Sem stock baixo nos dados verificados. Os artigos indisponíveis podem precisar de atenção.",

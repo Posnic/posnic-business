@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
   BackHandler,
+  Keyboard,
   PanResponder,
   Platform,
   Pressable,
@@ -236,6 +237,7 @@ function BusinessApp() {
       cancelled = true;
     };
   }, []);
+  const serverCardTop = useRef(0);
   const connectionRequest = useRef<AbortController | null>(null);
   const cancelConnection = () => {
     connectionRequest.current?.abort();
@@ -247,6 +249,7 @@ function BusinessApp() {
   useEffect(() => () => connectionRequest.current?.abort(), []);
   const checkConnection = async (address: string) => {
     if (connectionRequest.current) return;
+    Keyboard.dismiss();
     let origin: string;
     try {
       origin = communityOrigin(address);
@@ -265,6 +268,7 @@ function BusinessApp() {
       });
       if (connectionRequest.current === request) {
         setMessage("");
+        scroll.current?.scrollTo({ y: 0, animated: false });
         setCompatibleOrigin(origin);
       }
     } catch (error) {
@@ -332,6 +336,10 @@ function BusinessApp() {
   useEffect(() => {
     if (accountOpen) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (compatibleOrigin) {
+        cancelConnection();
+        return true;
+      }
       if (community) {
         cancelConnection();
         setCommunity(false);
@@ -348,7 +356,7 @@ function BusinessApp() {
       return false;
     });
     return () => sub.remove();
-  }, [accountOpen, community, branchOpen, !!selectedItem]);
+  }, [accountOpen, compatibleOrigin, community, branchOpen, !!selectedItem]);
   const refresh = async () => {
     if (busy.current) return;
     busy.current = true;
@@ -486,6 +494,7 @@ function BusinessApp() {
                 <ScrollView
                   ref={scroll}
                   contentContainerStyle={styles.body}
+                  automaticallyAdjustKeyboardInsets={community}
                   keyboardShouldPersistTaps="handled"
                   keyboardDismissMode={
                     Platform.OS === "ios" ? "interactive" : "on-drag"
@@ -508,6 +517,18 @@ function BusinessApp() {
                   <Text style={styles.brand}>{t("appName").toUpperCase()}</Text>
                   {restoringSession ? (
                     <Text style={styles.text}>{t("unlocking")}</Text>
+                  ) : !started && compatibleOrigin ? (
+                    <AuthorizationPanel
+                      key={compatibleOrigin}
+                      origin={compatibleOrigin}
+                      autoStart
+                      onCancel={cancelConnection}
+                      onConnected={(session) => {
+                        setConnectedSession(session);
+                        setAccountOpen(true);
+                        cancelConnection();
+                      }}
+                    />
                   ) : !started ? (
                     <>
                       <Text
@@ -522,52 +543,85 @@ function BusinessApp() {
                       <Text style={styles.sub}>{t("welcomeDetail")}</Text>
                       <LanguageSettings />
                       {community ? (
-                        <Card>
-                          <Text accessibilityRole="header" style={styles.title}>
-                            {t("community")}
-                          </Text>
-                          <Text style={styles.sub}>{t("serverAddress")}</Text>
-                          <TextInput
-                            accessibilityLabel={t("serverAddress")}
-                            value={server}
-                            onChangeText={(value) => {
-                              cancelConnection();
-                              setServer(value);
-                            }}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            keyboardType="url"
-                            placeholder="https://shop.example.com"
-                            placeholderTextColor={colors.muted}
-                            style={[
-                              styles.field,
-                              { writingDirection: "ltr", textAlign: "left" },
-                            ]}
-                          />
-                          <Button
-                            label={t(
-                              checking ? "checkingServer" : "secureSignIn",
+                        <View
+                          onLayout={(e) => {
+                            serverCardTop.current = e.nativeEvent.layout.y;
+                          }}
+                        >
+                          <Card>
+                            <Text
+                              accessibilityRole="header"
+                              style={styles.title}
+                            >
+                              {t("community")}
+                            </Text>
+                            <Text style={styles.sub}>{t("serverAddress")}</Text>
+                            <TextInput
+                              accessibilityLabel={t("serverAddress")}
+                              value={server}
+                              onChangeText={(value) => {
+                                cancelConnection();
+                                setServer(value);
+                              }}
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              keyboardType="url"
+                              returnKeyType="go"
+                              onSubmitEditing={({ nativeEvent }) => {
+                                if (!checking)
+                                  void checkConnection(nativeEvent.text);
+                              }}
+                              placeholder="https://shop.example.com"
+                              placeholderTextColor={colors.muted}
+                              style={[
+                                styles.field,
+                                { writingDirection: "ltr", textAlign: "left" },
+                              ]}
+                            />
+                            {!checking && !!message && (
+                              <Text
+                                key={message}
+                                accessibilityRole="alert"
+                                accessibilityLiveRegion="polite"
+                                onLayout={() => {
+                                  scroll.current?.scrollTo({
+                                    y: Math.max(0, serverCardTop.current - 12),
+                                    animated: false,
+                                  });
+                                }}
+                                style={[
+                                  styles.text,
+                                  { color: dark ? "#ffb4ab" : "#a32922" },
+                                ]}
+                              >
+                                {message}
+                              </Text>
                             )}
-                            disabled={checking || !!compatibleOrigin}
-                            onPress={() => {
-                              void checkConnection(server);
-                            }}
-                          />
-                          <Button
-                            label={t("back")}
-                            secondary
-                            onPress={() => {
-                              cancelConnection();
-                              setCommunity(false);
-                              setMessage("");
-                            }}
-                          />
-                        </Card>
+                            <Button
+                              label={t(
+                                checking ? "checkingServer" : "secureSignIn",
+                              )}
+                              disabled={checking}
+                              onPress={() => {
+                                void checkConnection(server);
+                              }}
+                            />
+                            <Button
+                              label={t("back")}
+                              secondary
+                              onPress={() => {
+                                cancelConnection();
+                                setCommunity(false);
+                                setMessage("");
+                              }}
+                            />
+                          </Card>
+                        </View>
                       ) : (
                         <Card>
                           <Button
                             label={t("cloud")}
-                            disabled={checking || !!compatibleOrigin}
+                            disabled={checking}
                             onPress={() => {
                               void checkConnection(CLOUD_ORIGIN);
                             }}
@@ -583,32 +637,22 @@ function BusinessApp() {
                           />
                         </Card>
                       )}
-                      {compatibleOrigin && (
-                        <AuthorizationPanel
-                          key={compatibleOrigin}
-                          origin={compatibleOrigin}
-                          autoStart
-                          onCancel={cancelConnection}
-                          onConnected={(session) => {
-                            setConnectedSession(session);
-                            setAccountOpen(true);
-                            cancelConnection();
-                          }}
-                        />
+                      {!community && (
+                        <Card>
+                          <Text style={styles.title}>{t("readOnly")}</Text>
+                          <Text style={styles.sub}>{t("sampleHelp")}</Text>
+                          <Button
+                            secondary
+                            label={t("sample")}
+                            onPress={() => {
+                              cancelConnection();
+                              setStarted(true);
+                              setCommunity(false);
+                              setMessage("");
+                            }}
+                          />
+                        </Card>
                       )}
-                      <Card>
-                        <Text style={styles.title}>{t("readOnly")}</Text>
-                        <Text style={styles.sub}>{t("sampleHelp")}</Text>
-                        <Button
-                          label={t("sample")}
-                          onPress={() => {
-                            cancelConnection();
-                            setStarted(true);
-                            setCommunity(false);
-                            setMessage("");
-                          }}
-                        />
-                      </Card>
                     </>
                   ) : (
                     <>
@@ -976,7 +1020,7 @@ function BusinessApp() {
                       )}
                     </>
                   )}
-                  {!!message && (
+                  {!community && !!message && (
                     <Text accessibilityLiveRegion="polite" style={styles.sub}>
                       {message}
                     </Text>

@@ -10,6 +10,8 @@ for (const [locale, messages] of [
     page,
     context,
   }) => {
+    const englishPilot =
+      locale === "en" && process.env.EXPO_PUBLIC_OWNER_PILOT === "1";
     await page.clock.install();
     await page.setViewportSize({ width: 320, height: 780 });
     await page.addInitScript(
@@ -160,7 +162,12 @@ for (const [locale, messages] of [
     await expect(
       page.getByRole("heading", { name: account.businessName }),
     ).toBeVisible({ timeout: 12000 });
-    await page.getByRole("tab", { name: messages.stock, exact: true }).click();
+    await page
+      .getByRole("tab", {
+        name: englishPilot ? "Inventory" : messages.stock,
+        exact: true,
+      })
+      .click();
     const stock = page.getByTestId("business-stock");
     await expect(
       stock.getByText(messages.stockObservationHelp, { exact: true }),
@@ -190,7 +197,10 @@ for (const [locale, messages] of [
     ).toBe(true);
     if (locale === "en")
       await expect(
-        page.getByRole("tab", { name: messages.insights, exact: true }),
+        page.getByRole("tab", {
+          name: englishPilot ? "Reports" : messages.insights,
+          exact: true,
+        }),
       ).toHaveCount(0);
     await stock
       .getByRole("button", { name: messages.refresh, exact: true })

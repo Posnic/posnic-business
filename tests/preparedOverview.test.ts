@@ -1,3 +1,4 @@
+import { branchSnapshot } from "../src/domain/branchSnapshot";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { sampleContext } from "../src/data/sample";
@@ -141,4 +142,30 @@ test("Today follows branch time at midnight and across daylight-saving boundarie
     branchDay("America/New_York", new Date("2026-11-01T06:30:00Z")),
     "2026-11-01",
   );
+});
+
+test("branch Home shows the currency once and a local snapshot time without shifting the sales day", () => {
+  const report = validatePreparedOverview(value, context, ids, day);
+  const east = branchSnapshot(report, "Asia/Bangkok", "en-GB");
+  assert.match(east.amount, /^-INR\s*25\.00$/);
+  assert.match(east.when, /28 Sept? 2026, 08:00 · Asia\/Bangkok$/);
+  assert.doesNotMatch(east.when, /T01:|\.000Z/);
+  const west = branchSnapshot(
+    { ...report, currency: "USD" },
+    "America/New_York",
+    "en-GB",
+  );
+  assert.match(west.amount, /^-USD\s*25\.00$/);
+  assert.match(
+    west.when,
+    /^2026-09-28 · 27 Sept? 2026, 21:00 · America\/New_York$/,
+  );
+  for (const currency of ["CAD", "USD", "THB"]) {
+    const amount = branchSnapshot(
+      { ...report, currency },
+      "UTC",
+      "en-US",
+    ).amount;
+    assert.equal(amount.split(currency).length, 2);
+  }
 });

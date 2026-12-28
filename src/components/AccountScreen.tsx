@@ -46,6 +46,7 @@ export function AccountScreen({
   onSessionConsumed: () => void;
 }) {
   useLocale();
+  const scopeHint = useRef<string | null>(null);
   const [credential, setCredential] = useState<Credential | null>(
     initialSession
       ? {
@@ -107,9 +108,10 @@ export function AccountScreen({
     ink = dark ? "#eef5fa" : "#172b37";
   const text = [styles.text, { color: ink, textAlign: getTextAlign() }],
     title = [styles.title, { color: ink, textAlign: getTextAlign() }];
-  function lock(reason: "background" | "accessLoss" = "accessLoss") {
+  function lock(reason: "manual" | "background" | "accessLoss" = "accessLoss") {
     nativePrompt.current = false;
-    // Keep only the generic destination across privacy locking. The unlocked
+    if (reason === "accessLoss") scopeHint.current = null;
+    // Keep only an opaque hint and generic destination across privacy locking. The unlocked
     // screen must still load fresh account/branch permissions before navigation.
     if (reason !== "background") setInboxIntent(0);
     generation.current++;
@@ -334,10 +336,10 @@ export function AccountScreen({
   }
   async function signOut() {
     if (busy) return;
-    setBusy(true);
     clearConfirmation();
     const saved = credential;
     lock();
+    setBusy(true);
     let remoteFailed = false;
     try {
       if (saved) await revokeSession(saved, { fetcher: businessFetch });
@@ -351,6 +353,7 @@ export function AccountScreen({
       }
       exit.current(remoteFailed ? t("localSignOutOnly") : undefined);
     } catch {
+      setBusy(false);
       setMessage(t("storageUnavailable"));
     }
   }
@@ -455,17 +458,7 @@ export function AccountScreen({
             label={t("signInAgain")}
             secondary
             disabled={busy}
-            onPress={() => {
-              void (async () => {
-                try {
-                  await vault.forget();
-                  await biometrics.disable();
-                  exit.current();
-                } catch {
-                  setMessage(t("storageUnavailable"));
-                }
-              })();
-            }}
+            onPress={() => void signOut()}
           />
         </Card>
       </AuthFrame>
@@ -643,7 +636,9 @@ export function AccountScreen({
         <BusinessNavigation
           credential={credential}
           context={context}
-          onAccessLost={lock}
+          scopeHint={scopeHint}
+          onLock={() => lock("manual")}
+          onAccessLost={() => lock()}
           onSignOut={() => void signOut()}
           security={security}
           canLock={pinEnabled || biometricEnabled}

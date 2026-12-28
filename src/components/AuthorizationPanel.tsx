@@ -13,6 +13,7 @@ import {
   type Session,
 } from "../services/authorization";
 import { foregroundAuthorization } from "../services/foregroundAuthorization";
+import { CLOUD_ORIGIN } from "../services/businessConnection";
 import { t } from "../i18n";
 
 export function AuthorizationPanel({
@@ -155,7 +156,7 @@ export function AuthorizationPanel({
   }
   return (
     <Card>
-      <Text style={titleStyle}>
+      <Text accessibilityRole="header" style={titleStyle}>
         {t(stepUp ? "confirmIdentity" : "secureSignIn")}
       </Text>
       {!autoStart && (
@@ -171,7 +172,7 @@ export function AuthorizationPanel({
       )}
       {attempt ? (
         <View style={{ gap: 12 }}>
-          {!autoStart && (
+          {(!autoStart || attempt.origin !== CLOUD_ORIGIN) && (
             <>
               <Text style={textStyle}>{t("matchingCode")}</Text>
               <Text selectable style={codeStyle}>
@@ -210,19 +211,31 @@ export function AuthorizationPanel({
           />
         </View>
       ) : (
-        <Button
-          label={t(
-            busy
-              ? "preparingSignIn"
-              : stepUp
-                ? "confirmIdentity"
-                : "secureSignIn",
+        <View style={{ gap: 12 }}>
+          <Button
+            label={t(
+              busy
+                ? "preparingSignIn"
+                : stepUp
+                  ? "confirmIdentity"
+                  : "secureSignIn",
+            )}
+            disabled={busy}
+            onPress={() => {
+              void begin(autoStart);
+            }}
+          />
+          {autoStart && onCancel && (
+            <Button
+              label={t("cancel")}
+              secondary
+              onPress={() => {
+                controller.current?.abort();
+                onCancel();
+              }}
+            />
           )}
-          disabled={busy}
-          onPress={() => {
-            void begin(autoStart);
-          }}
-        />
+        </View>
       )}
     </Card>
   );

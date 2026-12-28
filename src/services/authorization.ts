@@ -137,7 +137,15 @@ export async function revokeSession(
   session: Pick<Session, "origin" | "token">,
   options: Options,
 ) {
-  await readJson(session.origin, "/session", options, session.token, {
-    method: "DELETE",
-  });
+  const result = await readJson(
+    session.origin,
+    "/session",
+    options,
+    session.token,
+    {
+      method: "DELETE",
+    },
+  );
+  if (!z.object({ revoked: z.literal(true) }).safeParse(result).success)
+    throw new ConnectionError("invalidResponse");
 }
