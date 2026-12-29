@@ -32,6 +32,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   const requests: string[] = [];
   let customerEnabled = true;
   let restaurantToday = false;
+  let fulfilment = "delivery";
   let denial = 0;
   let priorDiscounts: "normal" | "missing" | "lower" = "normal";
   const customerRequests: string[] = [];
@@ -110,7 +111,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
       };
       const online = {
         channel: "online",
-        fulfilment: "delivery",
+        fulfilment,
         payment: "unpaid",
         state: "pending",
       };
@@ -719,7 +720,20 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await page.getByText("Bill T-21", { exact: true }).click();
     await expect(page.getByText("5 box sold · 1 returned")).toBeVisible();
     await press("Back to sales");
+    fulfilment = "dine_in";
     await press("Online orders");
+    await press("Dine-in");
+    await expect(page.getByText("Order Q-7", { exact: true })).toBeVisible();
+    fulfilment = "delivery";
+    await press("Refresh orders");
+    await expect(page.getByText("No matches in loaded orders.")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Dine-in", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await press("All types");
+    await expect(
+      page.getByRole("button", { name: "Dine-in", exact: true }),
+    ).toHaveCount(0);
     await page.getByText("Order Q-7", { exact: true }).click();
     await expect(page.getByText("2 box × Black tea")).toBeVisible();
     // At double text size, the detail header must scroll away with the

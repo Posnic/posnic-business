@@ -386,6 +386,7 @@ function History({
         setRows([]);
         search("");
         setWithRefunds(false);
+        setView("all");
         setOrder(undefined);
         setSale(undefined);
         select(undefined);
@@ -564,7 +565,7 @@ function History({
                           : "No matches in loaded bills."}
                       </Text>
                     )}
-                    {(!!term || withRefunds) &&
+                    {(!!term || withRefunds || view !== "all") &&
                       !!cursor &&
                       !pending &&
                       !error && (
@@ -611,6 +612,7 @@ function History({
                       )
                         .filter(
                           (k) =>
+                            k === view ||
                             restaurant ||
                             (k !== "dine_in" && k !== "takeaway") ||
                             rows.some((r) => r.online?.fulfilment === k),
