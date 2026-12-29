@@ -1,7 +1,7 @@
 name: Business owner device QA
 on:
   push:
-    branches: [codex/owner-mobile-1223]
+    branches: [codex/business-publisher-qa-1229-1800]
     paths: [.github/workflows/owner-device.yml]
 permissions:
   contents: read
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 65
     env:
       EXPO_PUBLIC_OWNER_PILOT: "1"
-      POSNIC_IOS_BUILD_NUMBER: "122728"
+      POSNIC_IOS_BUILD_NUMBER: "12291800"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,8 +39,8 @@ jobs:
           lipo "$app/PosnicBusiness" -verify_arch arm64
           codesign --force --deep --sign - "$app"
           codesign --verify --deep "$app"
-          ditto -c -k --keepParent Payload Business-owner-QA-122728.ipa
-          shasum -a 256 Business-owner-QA-122728.ipa > SHA256SUMS
+          ditto -c -k --keepParent Payload Business-owner-QA-12291800.ipa
+          shasum -a 256 Business-owner-QA-12291800.ipa > SHA256SUMS
           echo "$GITHUB_SHA" > SOURCE_COMMIT.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -48,6 +48,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           path: |
-            Business-owner-QA-122728.ipa
+            Business-owner-QA-12291800.ipa
             SHA256SUMS
             SOURCE_COMMIT.txt
