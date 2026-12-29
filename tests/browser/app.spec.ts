@@ -17,6 +17,8 @@ test("approved Business connection shows only real scope and revokes on sign-out
   let summaryCorrupt = false;
   let overviewReads = 0;
   let publisherChanged = false;
+  let publisherWrites = 0;
+  let pendingRead = false;
   let inboxRead = false;
   let notificationRevision = 0;
   let scheduleMode = "daily";
@@ -266,16 +268,28 @@ test("approved Business connection shows only real scope and revokes on sign-out
           deviceId: "till-b",
           expectedEpoch: 1,
         });
-        publisherChanged = true;
+        // A competing owner may supersede the write before the next read.
+        publisherWrites++;
+        publisherChanged = publisherWrites === 3;
+        pendingRead = true;
         summaryUnavailable = true;
         result = { changed: true, epoch: 2 };
-      } else
+      } else {
+        const selectedDevice =
+          publisherChanged || (pendingRead && publisherWrites === 2);
+        const epoch =
+          pendingRead && publisherWrites === 2
+            ? 3
+            : pendingRead || publisherChanged
+              ? 2
+              : 1;
+        pendingRead = false;
         result = {
           branchId: liveContext.branches[0]!.id,
           publisher: {
-            deviceId: publisherChanged ? "till-b" : "till-a",
-            name: publisherChanged ? "Front desk" : "Old desk",
-            epoch: publisherChanged ? 2 : 1,
+            deviceId: selectedDevice ? "till-b" : "till-a",
+            name: selectedDevice ? "Front desk" : "Old desk",
+            epoch,
             online: true,
             lastPublishedAt: null,
           },
@@ -287,6 +301,7 @@ test("approved Business connection shows only real scope and revokes on sign-out
             },
           ],
         };
+      }
     } else if (url.pathname.endsWith("/sessions")) {
       result = [
         {
@@ -619,10 +634,34 @@ test("approved Business connection shows only real scope and revokes on sign-out
     .getByRole("button", { name: "Use Front desk", exact: true })
     .click();
   expect(publisherChanged).toBe(false);
+  // Reject a different device at the same epoch, then the same device at a different epoch.
+  for (const count of [1, 2]) {
+    await page
+      .getByRole("button", { name: "Confirm desktop change", exact: true })
+      .click();
+    await expect(
+      page.getByText(/Could not confirm the desktop setting/),
+    ).toBeVisible();
+    await expect(page.getByText(/Reporting desktop updated/)).toHaveCount(0);
+    expect(publisherWrites).toBe(count);
+    await page
+      .getByRole("button", { name: "Refresh desktops", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Use Front desk", exact: true })
+      .click();
+  }
+  await expect(
+    page.getByRole("heading", {
+      name: liveContext.branches[0]!.name,
+      exact: true,
+    }),
+  ).toBeVisible();
   await page
     .getByRole("button", { name: "Confirm desktop change", exact: true })
     .click();
   await expect(page.getByText(/Reporting desktop updated/)).toBeVisible();
+  expect(publisherWrites).toBe(3);
   expect(publisherChanged).toBe(true);
   await page
     .getByRole("button", { name: "Close desktop settings", exact: true })

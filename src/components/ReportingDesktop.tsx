@@ -54,12 +54,28 @@ export function ReportingDesktop({
     controller.current = request;
     try {
       const options = { fetcher: businessFetch, signal: request.signal };
-      if (replace && state && selected) {
-        await changePublisher(credential, state, selected, options);
+      let expectedEpoch: number | undefined;
+      if (replace) {
+        if (!state || !selected) throw new ConnectionError("invalidResponse");
+        const result = await changePublisher(
+          credential,
+          state,
+          selected,
+          options,
+        );
+        expectedEpoch = result.epoch;
         if (!request.signal.aborted) onChanged();
       }
       const next = await readPublishers(credential, branchId, options);
       if (!request.signal.aborted) {
+        // A concurrent assignment can supersede the write before this read.
+        if (
+          replace &&
+          (!next.publisher ||
+            next.publisher.deviceId !== selected ||
+            next.publisher.epoch !== expectedEpoch)
+        )
+          throw new ConnectionError("invalidResponse");
         setState(next);
         setSelected(null);
         if (replace) setMessage(t("publisherChanged"));
