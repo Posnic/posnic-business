@@ -1641,7 +1641,11 @@ export function BusinessNavigation({
           >
             {({ route, navigation: nav }) => (
               <Page>
+                <Heading>
+                  {branchLabels(context.branches).get(route.params.branchId)}
+                </Heading>
                 <ReportingDesktop
+                  key={route.params.branchId}
                   page
                   credential={credential}
                   branchId={route.params.branchId}
