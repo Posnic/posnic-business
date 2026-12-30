@@ -37,6 +37,38 @@ import { formatQuantity } from "../domain/quantity";
 import { getFormatLocale } from "../i18n";
 import { Button, Card } from "./ui";
 
+export function orderLabels(o: NonNullable<Receipt["online"]>) {
+  const channel = {
+    online: "Online",
+    marketplace: "Marketplace",
+    ecommerce: "E-commerce",
+  }[o.channel];
+  const method =
+    o.fulfilment &&
+    {
+      pickup: "Pickup",
+      delivery: "Delivery",
+      dine_in: "Dine-in",
+      takeaway: "Takeaway",
+    }[o.fulfilment];
+  const state = {
+    pending: "Awaiting approval",
+    accepted: "Accepted",
+    placed: "Placed",
+    cancelled: "Cancelled",
+    rejected: "Rejected",
+  }[o.state];
+  const paid =
+    o.payment &&
+    {
+      paid: "Paid",
+      partial: "Partly paid",
+      unpaid: "Unpaid",
+      cancelled: "Payment cancelled",
+    }[o.payment];
+  return { channel, method, state, paid };
+}
+
 type Props = {
   embedded?: boolean;
   initialId?: string;
@@ -47,7 +79,7 @@ type Props = {
   branch: BusinessContext["branches"][number];
   range: ReportRange | null;
   onAccessLost: () => void;
-  close: () => void;
+  close: (decisionAttempted?: boolean) => void;
 };
 export function BillFilter({
   withRefunds,
@@ -250,34 +282,7 @@ function History({
   const source = (r: Receipt) => {
     const o = r.online;
     if (!o) return null;
-    const channel = {
-      online: "Online",
-      marketplace: "Marketplace",
-      ecommerce: "E-commerce",
-    }[o.channel];
-    const method =
-      o.fulfilment &&
-      {
-        pickup: "Pickup",
-        delivery: "Delivery",
-        dine_in: "Dine-in",
-        takeaway: "Takeaway",
-      }[o.fulfilment];
-    const state = {
-      pending: "Awaiting approval",
-      accepted: "Accepted",
-      placed: "Placed",
-      cancelled: "Cancelled",
-      rejected: "Rejected",
-    }[o.state];
-    const paid =
-      o.payment &&
-      {
-        paid: "Paid",
-        partial: "Partly paid",
-        unpaid: "Unpaid",
-        cancelled: "Payment cancelled",
-      }[o.payment];
+    const { channel, method, state, paid } = orderLabels(o);
     return (
       <View style={{ gap: 4 }}>
         <Text style={ink}>{[channel, method].filter(Boolean).join(" · ")}</Text>
@@ -301,7 +306,7 @@ function History({
       return;
     }
     if (!id || initialId) {
-      close();
+      close(changed.current);
       return;
     }
     select(undefined);
@@ -583,6 +588,7 @@ function History({
           onEndReachedThreshold={0.35}
           onEndReached={() => {
             if (
+              !id &&
               !withRefunds &&
               !term &&
               view === "all" &&
@@ -780,8 +786,9 @@ function History({
           )}
           ListFooterComponent={
             <View style={{ paddingVertical: 14, gap: 10 }}>
-              {status}
-              {!pending &&
+              {!id && status}
+              {!id &&
+                !pending &&
                 !error &&
                 (cursor ? (
                   <Button
@@ -850,7 +857,11 @@ function History({
                         {saving
                           ? "Saving decision…"
                           : choice === "accepted"
-                            ? "The order will go to the kitchen. Payment stays outstanding."
+                            ? restaurant ||
+                              order.order.online.fulfilment === "dine_in" ||
+                              order.order.online.fulfilment === "takeaway"
+                              ? "Accept for preparation. Payment stays outstanding."
+                              : "Accept this order for fulfilment. Payment stays outstanding."
                             : "This will turn down the order. You cannot undo this here."}
                       </Text>
                       <Button

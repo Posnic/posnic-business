@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Keyboard, Text, View, TextInput, useColorScheme } from "react-native";
 import { Button, Card } from "./ui";
-import { SalesHistory } from "./SalesHistory";
+import { getFormatLocale } from "../i18n";
+import { SalesHistory, orderLabels } from "./SalesHistory";
 import { type BusinessContext } from "../domain/contracts";
 import { type Credential } from "../services/sessionVault";
 import { ConnectionError } from "../services/businessConnection";
@@ -152,6 +153,7 @@ export function BranchReports(props: Props) {
           {...props}
           mode={mode}
           period={period}
+          refreshOrders={() => refresh((previous) => previous + 1)}
           retrySku={(value) => {
             type(value);
             search(value);
@@ -163,6 +165,12 @@ export function BranchReports(props: Props) {
     </>
   );
 }
+function comparisonStatus(
+  order: NonNullable<Snapshot["orders"][number]["row"]["online"]>,
+) {
+  const { state, method, paid } = orderLabels(order);
+  return [state, method, paid].filter(Boolean).join(" · ");
+}
 function Results({
   context,
   credential,
@@ -171,12 +179,14 @@ function Results({
   mode,
   period,
   q,
+  refreshOrders,
   retrySku,
   ink,
 }: Props & {
   mode: Mode;
   period: Period;
   q: string;
+  refreshOrders: () => void;
   retrySku: (value: string) => void;
   ink: { color: string; fontSize: number };
 }) {
@@ -454,12 +464,19 @@ function Results({
                 {b.name} · {label(b.id)}
               </Text>
               <Text style={ink}>
-                {new Date(r.date).toLocaleString()} · device time
+                {new Date(r.date).toLocaleString(getFormatLocale(), {
+                  timeZone: b.timezone,
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}{" "}
+                · {b.timezone}
               </Text>
-              <Text style={ink}>
-                {r.online?.state} · {r.online?.fulfilment?.replace(/_/g, " ")} ·{" "}
-                {r.online?.payment}
-              </Text>
+              {r.online && (
+                <Text style={ink}>{comparisonStatus(r.online)}</Text>
+              )}
               {"orderTotalMinor" in r && (
                 <Text style={ink}>
                   {formatMoney(r.orderTotalMinor, b.currency, b.currencyDigits)}
@@ -491,7 +508,10 @@ function Results({
               )}
               initialId={detail.row.id}
               orders
-              close={() => open(undefined)}
+              close={(decisionAttempted) => {
+                open(undefined);
+                if (decisionAttempted) refreshOrders();
+              }}
               onAccessLost={onAccessLost}
             />
           )}

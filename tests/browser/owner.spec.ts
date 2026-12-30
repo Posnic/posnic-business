@@ -34,6 +34,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
       currencyDigits: r.precision,
     })),
   };
+  let southAccepted = false;
   let branchSearch = false;
   let received = 0,
     posts = 0;
@@ -84,6 +85,9 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
           ? {
               salesReporting: "receipt-history-v1",
               onlineOrders: "online-orders-v1",
+              ...(url.searchParams.has("decisions")
+                ? { orderDecisions: "order-decisions-v1" }
+                : {}),
             }
           : {}),
         ...(url.searchParams.has("owner") ? { owner: "owner-v1" } : {}),
@@ -112,7 +116,21 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
         context: account,
       };
     else if (path.endsWith("/context")) result = account;
-    else if (path.endsWith("/insights") || path.includes("/sales")) {
+    else if (path.endsWith("/approval")) {
+      expect(route.request().postDataJSON()).toEqual({
+        branchId: "south",
+        revision: "1".repeat(64),
+        decision: "accepted",
+      });
+      southAccepted = true;
+      result = {
+        schemaVersion: 1,
+        businessId: "test",
+        branchId: "south",
+        state: "accepted",
+        id: "a".repeat(24),
+      };
+    } else if (path.endsWith("/insights") || path.includes("/sales")) {
       const branchId = url.searchParams.get("branchId")!,
         from = url.searchParams.get("from")!,
         to = url.searchParams.get("to") ?? localDay(0);
@@ -153,7 +171,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
           channel: "online",
           fulfilment: "delivery",
           payment: "unpaid",
-          state: "pending",
+          state: branchId === "south" && southAccepted ? "accepted" : "pending",
         },
         orderTotalMinor: net,
       };
@@ -224,6 +242,11 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
           : {
               ...base,
               order,
+              ...(branchId === "south" &&
+              !southAccepted &&
+              url.searchParams.has("decisions")
+                ? { decision: { revision: "1".repeat(64) } }
+                : {}),
               lines: [{ name: "Black tea", quantity: 2, unit: "box" }],
             };
     } else if (path.endsWith("/owner/v1/summary")) {
@@ -450,6 +473,21 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
   await click("Order Web-north · North");
   await expect(page.getByText(/Black tea/)).toBeVisible();
   await click("Back to orders");
+  await click("Order Web-south · South");
+  await click("Accept order");
+  await click("Confirm acceptance");
+  await expect(
+    page.getByText("Accepted · Unpaid", { exact: true }),
+  ).toBeVisible();
+  await click("Back to orders");
+  await expect(
+    page.getByText("Accepted · Delivery · Unpaid", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByText("Awaiting approval · Delivery · Unpaid", { exact: true })
+      .first(),
+  ).toBeVisible();
   await page.getByRole("tab", { name: "Inventory", exact: true }).click();
   await page.getByLabel("Item or SKU across branches").fill("box");
   await expect(page.getByText("Exact item name, SKU or barcode")).toBeVisible();
