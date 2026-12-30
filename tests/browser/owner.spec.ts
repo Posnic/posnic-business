@@ -685,7 +685,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
     .last()
     .click();
   await page.getByRole("tab", { name: "More", exact: true }).click();
-  await click("Offer preview");
+  await click("Offers");
   await click("Include North - north");
   await click("Include South - south");
   await expect(page.getByLabel("Selling price", { exact: true })).toHaveCount(

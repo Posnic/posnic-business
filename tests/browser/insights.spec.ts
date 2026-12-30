@@ -37,6 +37,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   let fulfilment = "delivery";
   let denial = 0;
   let priorDiscounts: "normal" | "missing" | "lower" = "normal";
+  let coupon: { active: boolean; revision: string } | undefined;
   const customerRequests: string[] = [];
   await context.route(origin + "/api/business/v1/**", async (route) => {
     const url = new URL(route.request().url()),
@@ -50,6 +51,9 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
         authorization: "business-pkce-v1",
         audience: "posnic-business",
         reporting: "bounded-summary-v2",
+        ...(url.searchParams.has("offers")
+          ? { offers: "branch-offers-v1" }
+          : {}),
         ...(url.searchParams.has("sales")
           ? {
               salesReporting: "receipt-history-v1",
@@ -96,7 +100,46 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
         expiresAt: "2099-01-01T00:00:00.000Z",
         context: account,
       };
-    else if (path.endsWith("/context")) result = account;
+    else if (path.endsWith("/offers")) {
+      const scope = { schemaVersion: 1, branchId, businessId, currency: "INR" };
+      const offer = () => ({
+        id: "9".repeat(24),
+        code: "TEA15",
+        type: "percent",
+        amount: 1500,
+        minimum: 0,
+        cap: 0,
+        used: 0,
+        ...coupon,
+      });
+      if (route.request().method() === "GET") {
+        expect(url.searchParams.get("branchId")).toBe(branchId);
+        result = { ...scope, rows: coupon ? [offer()] : [], nextCursor: null };
+      } else {
+        const body = route.request().postDataJSON();
+        if (body.action === "create") {
+          expect(body).toEqual({
+            branchId,
+            action: "create",
+            code: "TEA15",
+            type: "percent",
+            amount: 1500,
+            minimum: 0,
+            cap: 0,
+          });
+          coupon = { active: false, revision: "a".repeat(64) };
+        } else {
+          expect(body).toEqual({
+            branchId,
+            action: "activate",
+            id: "9".repeat(24),
+            revision: "a".repeat(64),
+          });
+          coupon = { active: true, revision: "b".repeat(64) };
+        }
+        result = { ...scope, offer: offer() };
+      }
+    } else if (path.endsWith("/context")) result = account;
     else if (path.endsWith("/approval")) {
       expect(route.request().method()).toBe("POST");
       expect(route.request().postDataJSON()).toEqual({
@@ -905,9 +948,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   ).toBeVisible();
   await page.screenshot({ path: "test-results/implemented-insights-more.png" });
   if (pilot) {
-    await page
-      .getByRole("button", { name: "Offer preview", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Offers", exact: true }).click();
     for (const [key, v] of [
       ["Selling price", "100"],
       ["Cost per unit", "70"],
@@ -943,5 +984,27 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await expect(page.getByLabel("Selling price", { exact: true })).toHaveValue(
       "",
     );
+    const offersButton = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await offersButton("Manage offers").click();
+    await offersButton("New offer").click();
+    await page.getByLabel("Offer code", { exact: true }).fill("tea15");
+    await page.getByLabel("Discount (%)", { exact: true }).fill("105");
+    await expect(offersButton("Save paused offer")).toBeDisabled();
+    await page.getByLabel("Discount (%)", { exact: true }).fill("15");
+    await offersButton("Save paused offer").click();
+    await expect(
+      page.getByText("TEA15 · Paused", { exact: true }),
+    ).toBeVisible();
+    await offersButton("Activate TEA15").click();
+    await offersButton("Cancel").click();
+    await expect(
+      page.getByText("TEA15 · Paused", { exact: true }),
+    ).toBeVisible();
+    await offersButton("Activate TEA15").click();
+    await offersButton("Confirm activation").click();
+    await expect(
+      page.getByText("TEA15 · Active", { exact: true }),
+    ).toBeVisible();
   }
 });

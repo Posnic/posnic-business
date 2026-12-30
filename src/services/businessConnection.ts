@@ -1,3 +1,9 @@
+import {
+  matchesCommand,
+  offerCommand,
+  offerResponses,
+  type OfferCommand,
+} from "../domain/offers";
 import { canReadReceipts, validateReceipts } from "../domain/receipts";
 import { z } from "zod";
 import {
@@ -55,6 +61,7 @@ const discoverySchema = z
     ]),
     wordingProfiles: z.literal("published-wording-v1").optional(),
     itemReporting: z.literal("bounded-items-v1").optional(),
+    offers: z.literal("branch-offers-v1").optional(),
     orderDecisions: z.literal("order-decisions-v1").optional(),
     onlineOrders: z.literal("online-orders-v1").optional(),
     receiptFacts: z.literal("receipt-facts-v1").optional(),
@@ -189,6 +196,7 @@ export async function discoverBusinessServer(
     rankedItems?: boolean;
     sales?: boolean;
     orders?: boolean;
+    offers?: boolean;
     decisions?: boolean;
     receiptFacts?: boolean;
     customers?: boolean;
@@ -202,6 +210,7 @@ export async function discoverBusinessServer(
 ): Promise<Discovery> {
   const origin = communityOrigin(address);
   const query = new URLSearchParams();
+  if (options.offers) query.set("offers", "1");
   if (options.owner) query.set("owner", "1");
   if (options.items) query.set("items", "1");
   if (options.wording) query.set("wording", "1");
@@ -247,7 +256,59 @@ export function createReportingClient(
   // Business opaque tokens are deliberately distinct from existing POS JWTs.
   if (!/^pb1_[A-Za-z0-9_-]{43}$/.test(token))
     throw new ConnectionError("signInRequired");
+  async function offerScope(context: BusinessContext, branchId: string) {
+    const branch = context.branches.find((b) => b.id === branchId);
+    if (
+      !branch ||
+      !context.capabilities.includes("reporting.manage") ||
+      branch.currencyDigits !== 2
+    )
+      throw new ConnectionError("accessChanged");
+    const discovery = await discoverBusinessServer(origin, {
+      ...options,
+      offers: true,
+    });
+    if (discovery.offers !== "branch-offers-v1")
+      throw new ConnectionError("unsupported");
+    return offerResponses(context.businessId, branchId, branch.currency);
+  }
   return {
+    async offers(context: BusinessContext, branchId: string, cursor?: string) {
+      if (cursor !== undefined && !/^[a-f0-9]{24}$/.test(cursor))
+        throw new ConnectionError("invalidResponse");
+      const schema = await offerScope(context, branchId);
+      const query = new URLSearchParams({
+        branchId,
+        ...(cursor ? { cursor } : {}),
+      });
+      const result = schema.page.safeParse(
+        await readJson(origin, "/offers?" + query, options, token),
+      );
+      if (
+        !result.success ||
+        (cursor && result.data.rows.some((row) => row.id >= cursor))
+      )
+        throw new ConnectionError("invalidResponse");
+      return result.data;
+    },
+    async saveOffer(
+      context: BusinessContext,
+      branchId: string,
+      value: OfferCommand,
+    ) {
+      const command = offerCommand.safeParse(value);
+      if (!command.success) throw new ConnectionError("invalidResponse");
+      const schema = await offerScope(context, branchId);
+      const result = schema.saved.safeParse(
+        await readJson(origin, "/offers", options, token, {
+          method: "POST",
+          body: { branchId, ...command.data },
+        }),
+      );
+      if (!result.success || !matchesCommand(result.data.offer, command.data))
+        throw new ConnectionError("invalidResponse");
+      return result.data.offer;
+    },
     async receipts(
       context: BusinessContext,
       branchId: string,

@@ -1,3 +1,4 @@
+import { BranchOffers } from "./BranchOffers";
 import { locationLabels } from "../domain/locationLabels";
 import { FocusField, usePageKeyboard } from "./PageInput";
 import type { ActivityReport } from "./TodayActivity";
@@ -933,6 +934,7 @@ function Inbox() {
   );
 }
 function Offer() {
+  const darkOffers = useColorScheme() === "dark";
   const [targets, update] = useState<string[]>([]);
   const model = useModel(),
     focused = useIsFocused();
@@ -950,6 +952,9 @@ function Offer() {
         model.context.capabilities.includes("reporting.manage") && (
           <>
             <Heading>Preview at selected branches</Heading>
+            <Text style={{ color: palette(darkOffers).muted }}>
+              Select one branch above to manage its offers.
+            </Text>
             {model.context.branches.map((b) => (
               <Button
                 key={b.id}
@@ -981,7 +986,10 @@ function Offer() {
           </>
         )}
       {focused && branch ? (
-        <OfferPreview
+        <BranchOffers
+          context={model.context}
+          credential={model.credential}
+          onAccessLost={model.onAccessLost}
           key={JSON.stringify([model.generation, branch.id])}
           branch={branch}
         />
@@ -1016,8 +1024,8 @@ function More() {
         model.context.capabilities.includes("reporting.manage") &&
         model.context.branches.length > 0 && (
           <MenuRow
-            title="Offer preview"
-            detail="Check a discount and its effect on gross profit"
+            title="Offers"
+            detail="Check gross profit or manage reusable branch codes"
             icon="pricetag-outline"
             onPress={() => navigation.navigate("Offer")}
           />
@@ -1585,7 +1593,7 @@ export function BusinessNavigation({
             <Stack.Screen
               name="Offer"
               component={Offer}
-              options={{ title: "Offer preview" }}
+              options={{ title: "Offers" }}
             />
           )}
           {fullOwnerTabs(context) && (

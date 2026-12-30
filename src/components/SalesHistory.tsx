@@ -483,8 +483,29 @@ function History({
   );
   useEffect(() => {
     if (!embedded || !id) return;
+    const dismiss = () => {
+      if (saving) return;
+      if (choice) choose(undefined);
+      else back();
+    };
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      const escape = (event: KeyboardEvent) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.repeat ||
+          event.isComposing
+        )
+          return;
+        event.preventDefault();
+        dismiss();
+      };
+      document.addEventListener("keydown", escape);
+      return () => document.removeEventListener("keydown", escape);
+    }
+    if (Platform.OS !== "android") return;
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
-      back();
+      dismiss();
       return true;
     });
     return () => handler.remove();
