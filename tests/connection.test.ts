@@ -221,3 +221,73 @@ test("scoped reporting verifies context, exact date, business and branches", asy
     failure("invalidResponse"),
   );
 });
+
+test("online order approval binds the reviewed revision to one branch and never retries a write", async () => {
+  const id = "a".repeat(24),
+    revision = "c".repeat(64);
+  const context: ReturnType<typeof sampleContext> = {
+    ...sampleContext("manager"),
+    capabilities: [
+      "overview.read",
+      "items.read",
+      "reporting.manage",
+      "tenders.read",
+    ],
+  };
+  const branchId = context.branches[0]!.id;
+  let writes = 0,
+    enabled = false,
+    status = 200,
+    wrong = false;
+  const client = createReportingClient(origin, token, {
+    fetcher: async (url, options) => {
+      if (String(url).includes("/discovery?")) {
+        assert.equal(new URL(String(url)).searchParams.get("decisions"), "1");
+        assert.equal(new Headers(options?.headers).has("authorization"), false);
+        return json({
+          ...metadata,
+          salesReporting: "receipt-history-v1",
+          onlineOrders: "online-orders-v1",
+          ...(enabled ? { orderDecisions: "order-decisions-v1" } : {}),
+        });
+      }
+      writes++;
+      assert.equal(url, origin + "/api/business/v1/sales/" + id + "/approval");
+      assert.equal(options?.method, "POST");
+      assert.equal(
+        new Headers(options?.headers).get("authorization"),
+        "Bearer " + token,
+      );
+      assert.deepEqual(JSON.parse(String(options?.body)), {
+        branchId,
+        revision,
+        decision: "accepted",
+      });
+      return json(
+        {
+          schemaVersion: 1,
+          id,
+          branchId: wrong ? "other" : branchId,
+          businessId: context.businessId,
+          state: "accepted",
+        },
+        status,
+      );
+    },
+  });
+  const decide = () =>
+    client.decideOrder(context, branchId, id, revision, "accepted");
+  await assert.rejects(decide(), failure("unsupported"));
+  enabled = true;
+  await assert.rejects(
+    client.decideOrder(context, "foreign", id, revision, "accepted"),
+    failure("accessChanged"),
+  );
+  assert.equal(writes, 0);
+  assert.equal((await decide()).state, "accepted");
+  wrong = true;
+  await assert.rejects(decide(), failure("invalidResponse"));
+  status = 409;
+  await assert.rejects(decide(), failure("conflict"));
+  assert.equal(writes, 3);
+});

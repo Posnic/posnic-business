@@ -32,6 +32,8 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
   const requests: string[] = [];
   let customerEnabled = true;
   let restaurantToday = false;
+  let orderState = "pending",
+    writes = 0;
   let fulfilment = "delivery";
   let denial = 0;
   let priorDiscounts: "normal" | "missing" | "lower" = "normal";
@@ -55,7 +57,12 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
                 ? { receiptFacts: "receipt-facts-v1" }
                 : {}),
               ...(url.searchParams.get("orders") === "1"
-                ? { onlineOrders: "online-orders-v1" }
+                ? {
+                    onlineOrders: "online-orders-v1",
+                    ...(url.searchParams.has("decisions")
+                      ? { orderDecisions: "order-decisions-v1" }
+                      : {}),
+                  }
                 : {}),
             }
           : {}),
@@ -90,7 +97,23 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
         context: account,
       };
     else if (path.endsWith("/context")) result = account;
-    else if (path.includes("/sales")) {
+    else if (path.endsWith("/approval")) {
+      expect(route.request().method()).toBe("POST");
+      expect(route.request().postDataJSON()).toEqual({
+        branchId,
+        decision: "accepted",
+        revision: "1".repeat(64),
+      });
+      writes++;
+      orderState = "accepted";
+      result = {
+        schemaVersion: 1,
+        businessId,
+        branchId,
+        id: "a".repeat(24),
+        state: orderState,
+      };
+    } else if (path.includes("/sales")) {
       await new Promise((resolve) => setTimeout(resolve, 150));
       const now = new Date().toISOString();
       const to =
@@ -113,7 +136,7 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
         channel: "online",
         fulfilment,
         payment: "unpaid",
-        state: "pending",
+        state: orderState,
       };
       const order = {
         id: "a".repeat(24),
@@ -139,6 +162,10 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
             : {
                 ...base,
                 order,
+                ...(url.searchParams.has("decisions") &&
+                orderState === "pending"
+                  ? { decision: { revision: "1".repeat(64) } }
+                  : {}),
                 lines: [{ name: "Black tea", quantity: 2, unit: "box" }],
               }
           : path.endsWith("/sales")
@@ -465,7 +492,18 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     await click("Use report dates");
     await page.getByText("Order Q-7", { exact: true }).click();
     await expect(page.getByText("2 box × Black tea")).toBeVisible();
+    await click("Reject order");
+    await click("Go back without deciding");
+    expect(writes).toBe(0);
+    await click("Accept order");
+    await click("Confirm acceptance");
+    await expect(page.getByText("Accepted · Unpaid")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Accept order" }),
+    ).toHaveCount(0);
+    expect(writes).toBe(1);
     await click("Back to orders");
+    await expect(page.getByText("Accepted · Unpaid")).toBeVisible();
     await click("Close orders");
     await click("All sales");
     await expect(page.getByText("Accepted · Paid")).toBeVisible();

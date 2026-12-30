@@ -176,3 +176,43 @@ test("orders are scoped independently from issued receipts and tender and item p
   );
   assert.throws(() => validateReceipts(data, context, "c", range, bill.id));
 });
+
+test("order approval requires negotiated review of an unpaid pending online ticket", () => {
+  const owner: BusinessContext = {
+    ...context,
+    capabilities: [...context.capabilities, "items.read", "tenders.read"],
+  };
+  const online = {
+    state: "pending",
+    payment: "unpaid",
+    channel: "online",
+    fulfilment: "delivery",
+  };
+  const order = {
+    id: bill.id,
+    date: bill.date,
+    number: "Q7",
+    orderTotalMinor: 4000,
+    online,
+  };
+  const data = {
+    ...common,
+    order,
+    lines: [{ name: "Tea", quantity: 2, unit: "box" }],
+    decision: { revision: "a".repeat(64) },
+  };
+  const check = (input: unknown, opt = true) =>
+    validateReceipts(input, owner, "c", range, bill.id, true, false, opt);
+  check(data);
+  assert.throws(() => check(data, false));
+  for (const change of [
+    { state: "accepted" },
+    { payment: "paid" },
+    { channel: "marketplace" },
+  ])
+    assert.throws(() =>
+      check({ ...data, order: { ...order, online: { ...online, ...change } } }),
+    );
+  assert.throws(() => check({ ...data, lines: [] }));
+  assert.throws(() => check({ ...data, decision: { revision: "short" } }));
+});

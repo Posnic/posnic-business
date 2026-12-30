@@ -210,6 +210,10 @@ function History({
   const [cursor, setCursor] = useState<string | null>(null);
   const [id, select] = useState<string>();
   const [order, setOrder] = useState<OrderDetail>();
+  type Choice = "accepted" | "rejected";
+  const [choice, choose] = useState<Choice>();
+  const [saving, setSaving] = useState(false);
+  const changed = useRef(false);
   const [lineLimit, setLineLimit] = useState(20);
   const [sale, setSale] = useState<SaleDetail>();
   const [pending, setPending] = useState(true);
@@ -288,7 +292,14 @@ function History({
     active.current = null;
   }
   function back() {
+    if (saving) return;
+    choose(undefined);
     cancel();
+    if (id && !initialId && changed.current) {
+      changed.current = false;
+      void load();
+      return;
+    }
     if (!id || initialId) {
       close();
       return;
@@ -298,6 +309,49 @@ function History({
     setSale(undefined);
     setPending(false);
     setError("");
+  }
+  async function decide() {
+    if (!order?.decision || !id || !choice || active.current) return;
+    if (Date.now() >= expires) {
+      setOrder(undefined);
+      setError("Refresh the order before deciding.");
+      return;
+    }
+    const request = new AbortController();
+    active.current = request;
+    setSaving(true);
+    changed.current = true;
+    setRows([]);
+    setCursor(null);
+    try {
+      await createReportingClient(credential.origin, credential.token, {
+        fetcher: businessFetch,
+        signal: request.signal,
+      }).decideOrder(context, branch.id, id, order.decision.revision, choice);
+      if (request.signal.aborted) return;
+      active.current = null;
+      setSaving(false);
+      await load(id);
+    } catch (e) {
+      if (request.signal.aborted) return;
+      active.current = null;
+      setSaving(false);
+      setOrder(undefined);
+      choose(undefined);
+      if (
+        e instanceof ConnectionError &&
+        ["accessChanged", "signInRequired"].includes(e.problem)
+      ) {
+        close();
+        onAccessLost();
+        return;
+      }
+      setError(
+        e instanceof ConnectionError && e.problem === "conflict"
+          ? "This order changed. Refresh to review its current details."
+          : "Decision unconfirmed. Refresh the order to check its status before trying again.",
+      );
+    }
   }
   async function load(target?: string, after?: string) {
     if (active.current) return;
@@ -309,6 +363,7 @@ function History({
     active.current = request;
     setError("");
     setPending(true);
+    choose(undefined);
     select(target);
     setOrder(undefined);
     setSale(undefined);
@@ -383,6 +438,8 @@ function History({
     const timer = setTimeout(
       () => {
         cancel();
+        setSaving(false);
+        choose(undefined);
         setRows([]);
         search("");
         setWithRefunds(false);
@@ -415,7 +472,7 @@ function History({
             {error}
           </Text>
           <Button
-            label="Retry"
+            label={orders && id ? "Refresh order" : "Retry"}
             onPress={() =>
               void load(id, id ? undefined : (cursor ?? undefined))
             }
@@ -465,6 +522,7 @@ function History({
                   ? "Back to sales"
                   : "Close sales"
             }
+            disabled={saving}
             onPress={back}
           />
         </View>
@@ -755,6 +813,55 @@ function History({
                     <Text style={ink}>Item breakdown unavailable.</Text>
                   )}
                 </Card>
+              )}
+              {order.decision && (
+                <View style={{ gap: 10 }}>
+                  {choice ? (
+                    <>
+                      <Text accessibilityRole="header" style={bold}>
+                        {choice === "accepted" ? "Accept" : "Reject"} order{" "}
+                        {order.order.number}?
+                      </Text>
+                      <Text style={ink}>
+                        {branch.name} · {money(order.order.orderTotalMinor)}
+                      </Text>
+                      <Text accessibilityLiveRegion="polite" style={ink}>
+                        {saving
+                          ? "Saving decision…"
+                          : choice === "accepted"
+                            ? "The order will go to the kitchen. Payment stays outstanding."
+                            : "This will turn down the order. You cannot undo this here."}
+                      </Text>
+                      <Button
+                        disabled={saving}
+                        label={
+                          choice === "accepted"
+                            ? "Confirm acceptance"
+                            : "Confirm rejection"
+                        }
+                        onPress={() => void decide()}
+                      />
+                      <Button
+                        disabled={saving}
+                        secondary
+                        label="Go back without deciding"
+                        onPress={() => choose(undefined)}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        label="Accept order"
+                        onPress={() => choose("accepted")}
+                      />
+                      <Button
+                        secondary
+                        label="Reject order"
+                        onPress={() => choose("rejected")}
+                      />
+                    </>
+                  )}
+                </View>
               )}
             </>
           )}

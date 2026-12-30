@@ -55,6 +55,7 @@ const discoverySchema = z
     ]),
     wordingProfiles: z.literal("published-wording-v1").optional(),
     itemReporting: z.literal("bounded-items-v1").optional(),
+    orderDecisions: z.literal("order-decisions-v1").optional(),
     onlineOrders: z.literal("online-orders-v1").optional(),
     receiptFacts: z.literal("receipt-facts-v1").optional(),
     salesReporting: z.literal("receipt-history-v1").optional(),
@@ -188,6 +189,7 @@ export async function discoverBusinessServer(
     rankedItems?: boolean;
     sales?: boolean;
     orders?: boolean;
+    decisions?: boolean;
     receiptFacts?: boolean;
     customers?: boolean;
     approvals?: boolean;
@@ -206,6 +208,7 @@ export async function discoverBusinessServer(
   if (options.insights) query.set("insights", "1");
   if (options.rankedItems) query.set("rankedItems", "1");
   if (options.receiptFacts) query.set("receiptFacts", "1");
+  if (options.decisions) query.set("decisions", "1");
   if (options.orders) query.set("orders", "1");
   if (options.sales) query.set("sales", "1");
   if (options.customers) {
@@ -268,10 +271,16 @@ export function createReportingClient(
         insights: true,
         sales: true,
         orders: true,
+        decisions: Boolean(id && request.orders),
         receiptFacts: Boolean(id && !request.orders),
       });
       const facts = Boolean(
         id && !request.orders && discovery.receiptFacts === "receipt-facts-v1",
+      );
+      const decisions = Boolean(
+        id &&
+        request.orders &&
+        discovery.orderDecisions === "order-decisions-v1",
       );
       const supportsOrders = discovery.onlineOrders === "online-orders-v1";
       if (
@@ -282,6 +291,7 @@ export function createReportingClient(
       const query = new URLSearchParams({
         branchId,
         ...(range ?? { period: "all" }),
+        ...(decisions ? { decisions: "1" } : {}),
         ...(facts ? { receiptFacts: "1" } : {}),
         ...(supportsOrders
           ? { orders: request.orders ? "only" : "include" }
@@ -302,7 +312,61 @@ export function createReportingClient(
         id,
         request.orders,
         facts,
+        decisions,
       );
+    },
+    async decideOrder(
+      context: BusinessContext,
+      branchId: string,
+      id: string,
+      revision: string,
+      decision: "accepted" | "rejected",
+    ) {
+      if (
+        !canReadReceipts(context) ||
+        !context.capabilities.includes("items.read") ||
+        !context.capabilities.includes("tenders.read") ||
+        !context.branches.some((b) => b.id === branchId)
+      )
+        throw new ConnectionError("accessChanged");
+      if (
+        !/^[a-f0-9]{24}$/.test(id) ||
+        !/^[a-f0-9]{64}$/.test(revision) ||
+        !["accepted", "rejected"].includes(decision)
+      )
+        throw new ConnectionError("invalidResponse");
+      const discovery = await discoverBusinessServer(origin, {
+        ...options,
+        insights: true,
+        sales: true,
+        orders: true,
+        decisions: true,
+      });
+      if (
+        discovery.orderDecisions !== "order-decisions-v1" ||
+        discovery.onlineOrders !== "online-orders-v1" ||
+        discovery.salesReporting !== "receipt-history-v1"
+      )
+        throw new ConnectionError("unsupported");
+      const response = await readJson(
+        origin,
+        "/sales/" + id + "/approval",
+        options,
+        token,
+        { method: "POST", body: { branchId, revision, decision } },
+      );
+      const result = z
+        .object({
+          schemaVersion: z.literal(1),
+          branchId: z.literal(branchId),
+          businessId: z.literal(context.businessId),
+          id: z.literal(id),
+          state: z.literal(decision),
+        })
+        .strict()
+        .safeParse(response);
+      if (!result.success) throw new ConnectionError("invalidResponse");
+      return result.data;
     },
     async insights(
       context: BusinessContext,
