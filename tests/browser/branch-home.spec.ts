@@ -2,16 +2,16 @@ import { test, expect } from "@playwright/test";
 import { sampleContext } from "../../src/data/sample";
 import messages from "../../src/i18n/en.json";
 
-test("Home shares matching timestamps only and clears unavailable branch amounts", async ({
+test("All branches shows verified sales and clears unavailable totals", async ({
   page,
   context,
 }) => {
-  test.skip(process.env.EXPO_PUBLIC_OWNER_PILOT !== "1", "pilot only");
+  const pilot = process.env.EXPO_PUBLIC_OWNER_PILOT === "1";
   await page.setViewportSize({ width: 320, height: 568 });
   const origin = "https://owner.example.org",
     request = "r".repeat(43);
   const account = sampleContext("owner");
-  account.branches[1]!.currency = "CAD";
+  if (pilot) account.branches[1]!.currency = "CAD";
   let mode: "shared" | "delayed" | "missing" | "offline" = "shared";
   const at = new Date().toISOString();
   await context.route(origin + "/api/business/v1/**", async (route) => {
@@ -27,6 +27,9 @@ test("Home shares matching timestamps only and clears unavailable branch amounts
             authorization: "business-pkce-v1",
             audience: "posnic-business",
             reporting: "bounded-summary-v2",
+            ...(url.searchParams.has("insights")
+              ? { insightReporting: "bounded-insights-v1" }
+              : {}),
             ...(url.searchParams.has("owner") ? { owner: "owner-v1" } : {}),
           },
         });
@@ -57,7 +60,43 @@ test("Home shares matching timestamps only and clears unavailable branch amounts
         return route.fulfill({ json: account });
       case "summary":
         return route.fulfill({ status: 403, json: {} });
+      case "insights": {
+        const b = account.branches.find(
+          (b) => b.id === url.searchParams.get("branchId"),
+        )!;
+        const amount = b.id === "marina" ? 3500 : 7500;
+        return route.fulfill({
+          json: {
+            schemaVersion: 1,
+            businessId: account.businessId,
+            branchId: b.id,
+            from: url.searchParams.get("from"),
+            to: url.searchParams.get("to"),
+            currency: b.currency,
+            currencyDigits: 2,
+            timezone: b.timezone,
+            billedSalesMinor: amount,
+            refundsMinor: 0,
+            salesAfterReturnsMinor: amount,
+            bills: 1,
+            checkedAt: at,
+            complete: false,
+            items: null,
+            staff: null,
+            hours: Array.from({ length: 24 }, (_, hour) => ({
+              hour,
+              billedSalesMinor: hour ? 0 : amount,
+              bills: hour ? 0 : 1,
+            })),
+            discounts: null,
+            returns: { amountMinor: 0, transactions: 0 },
+            payments: null,
+            details: [],
+          },
+        });
+      }
       case "overview": {
+        expect(url.searchParams.getAll("branchId")).toHaveLength(1);
         const b = account.branches.find(
           (branch) => branch.id === url.searchParams.get("branchId"),
         )!;
@@ -103,6 +142,37 @@ test("Home shares matching timestamps only and clears unavailable branch amounts
   await button(messages.secureSignIn).click();
   await (await consent).waitForLoadState();
   await page.bringToFront();
+  if (!pilot) {
+    const total = page.getByText("₹150.00", { exact: true });
+    await expect(total).toBeInViewport({ timeout: 15000, ratio: 1 });
+    await expect(page.getByText("Bills issued · 4")).toBeVisible();
+    await expect(button(/Central · ₹75/)).toBeVisible();
+    await page.screenshot({
+      path: test.info().outputPath("all-today.png"),
+      fullPage: true,
+    });
+    mode = "missing";
+    await button(messages.refresh).click();
+    await expect(page.getByText(messages.summaryPreparing)).toBeVisible();
+    await expect(total).toHaveCount(0);
+    await expect(button(/Central · ₹75/)).toBeVisible();
+    mode = "shared";
+    await button(messages.refresh).click();
+    await expect(total).toBeVisible();
+    await page.getByRole("tab", { name: "Insights" }).click();
+    await expect(page.getByText(messages.chooseBranch)).toHaveCount(0);
+    await expect(button(/Marina · ₹75/)).toBeVisible();
+    await button("Yesterday").click();
+    await expect(page.getByText("₹110.00", { exact: true })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("all-insights.png") });
+    await button(/Marina · ₹35/).click();
+    await expect(button("Marina")).toBeVisible();
+    await expect(page.getByText("₹110.00", { exact: true })).toHaveCount(0);
+    await button("Marina").click();
+    await button(messages.allBranches).click();
+    await expect(page.getByText("₹110.00", { exact: true })).toBeVisible();
+    return;
+  }
   const first = button(/Central · INR\s*75\.00/),
     second = button(/Marina · CAD\s*75\.00/);
   await expect(first).toBeVisible({ timeout: 12000 });
