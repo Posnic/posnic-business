@@ -262,6 +262,7 @@ test("owner scope, stock and receipt with synthetic tenant", async ({
             (Math.floor(Date.now() / 86400000) + 1) * 86400000,
           ).toISOString(),
           observedAt: date(-1000),
+          stockCoverage: { verified: 5, unavailable: 2 },
           lowStock: {
             count: 1,
             state: "partial",

@@ -326,3 +326,44 @@ test("optional owner denial requires a fresh unchanged context and no earlier gr
     assert.equal(reads, status === 403 ? 1 : 0);
   }
 });
+
+test("summary distinguishes incomplete stock counts and strips coverage without grants", () => {
+  const lowStock = {
+    count: 0,
+    at: "2026-12-31T08:00:00Z",
+    state: "partial",
+    items: [],
+  };
+  const read = (
+    stockCoverage: unknown,
+    actions = ["summary", "stock"],
+    scope = context,
+  ) =>
+    validateSummary(
+      {
+        ...fixture,
+        rows: fixture.rows.map((row) => ({
+          ...row,
+          actions,
+          lowStock,
+          stockCoverage,
+        })),
+      },
+      scope,
+    ).rows[0]!;
+  const partial = { verified: 4, unavailable: 2 };
+  assert.deepEqual(read(partial).stockCoverage, partial);
+  assert.equal(read(partial).lowStock?.count, 0);
+  assert.equal(read({ verified: 0, unavailable: 2 }).lowStock, null);
+  assert.equal(read(undefined).lowStock?.count, 0);
+  for (const row of [
+    read(partial, ["summary"]),
+    read(partial, undefined, { ...context, capabilities: ["overview.read"] }),
+  ]) {
+    assert.equal(row.stockCoverage, undefined);
+    assert.equal(row.lowStock, undefined);
+  }
+  assert.throws(() => read({ ...partial, verified: -1 }));
+  assert.throws(() => read({ ...partial, unavailable: 0.5 }));
+  assert.throws(() => read({ ...partial, extra: true }));
+});
