@@ -5,6 +5,8 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      EXPO_PUBLIC_OWNER_PILOT: "${{ github.ref == 'refs/heads/codex/business-pilot-check-1231' && '1' || '0' }}"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
