@@ -65,6 +65,7 @@ import { supportsRememberedSession } from "../platform/vault";
 import { supportsPush } from "../platform/push";
 import { t, isRTL } from "../i18n";
 import { Card, Button } from "./ui";
+import { ConsolidatedSales } from "./ConsolidatedSales";
 import { LiveOverview, type RefreshBinding } from "./LiveOverview";
 import { BusinessInsights } from "./BusinessInsights";
 import { BusinessStock } from "./BusinessStock";
@@ -430,30 +431,6 @@ function Today() {
             select={model.setBranch}
           />
         )}
-      {!ownerPilot && model.context.capabilities.includes("overview.read") && (
-        <>
-          <MenuRow
-            title={insightText("Yesterday")}
-            icon="calendar-outline"
-            onPress={() =>
-              navigation.navigate("Home", {
-                screen: "Insights",
-                params: { period: "yesterday" },
-              })
-            }
-          />
-          <MenuRow
-            title={insightText("Last week")}
-            icon="calendar-outline"
-            onPress={() =>
-              navigation.navigate("Home", {
-                screen: "Insights",
-                params: { period: "lastWeek" },
-              })
-            }
-          />
-        </>
-      )}
       {ownerPilot && model.context.capabilities.includes("overview.read") && (
         <>
           <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
@@ -519,18 +496,32 @@ function Today() {
         )}
       {model.context.capabilities.includes("overview.read") &&
       model.context.branches.length ? (
-        (!ownerPilot ||
-          !!model.branch ||
-          model.context.branches.length === 1) && (
-          <LiveOverview
-            compact={ownerPilot && !!current && primary === current}
-            key={JSON.stringify([model.generation, current])}
-            credential={model.credential}
-            context={model.context}
-            branch={model.branch}
-            onAccessLost={model.onAccessLost}
-            onRefreshBinding={setRefresh}
-          />
+        !ownerPilot && !current && model.context.branches.length > 1 ? (
+          focused && (
+            <ConsolidatedSales
+              key={model.generation}
+              context={model.context}
+              credential={model.credential}
+              period="today"
+              select={model.setBranch}
+              onAccessLost={model.onAccessLost}
+              onRefreshBinding={setRefresh}
+            />
+          )
+        ) : (
+          (!ownerPilot ||
+            !!model.branch ||
+            model.context.branches.length === 1) && (
+            <LiveOverview
+              compact={ownerPilot && !!current && primary === current}
+              key={JSON.stringify([model.generation, current])}
+              credential={model.credential}
+              context={model.context}
+              branch={model.branch}
+              onAccessLost={model.onAccessLost}
+              onRefreshBinding={setRefresh}
+            />
+          )
         )
       ) : (
         <Card>
@@ -539,6 +530,30 @@ function Today() {
             {t("noAccessHelp")}
           </Text>
         </Card>
+      )}
+      {!ownerPilot && model.context.capabilities.includes("overview.read") && (
+        <>
+          <MenuRow
+            title={insightText("Yesterday")}
+            icon="calendar-outline"
+            onPress={() =>
+              navigation.navigate("Home", {
+                screen: "Insights",
+                params: { period: "yesterday" },
+              })
+            }
+          />
+          <MenuRow
+            title={insightText("Last week")}
+            icon="calendar-outline"
+            onPress={() =>
+              navigation.navigate("Home", {
+                screen: "Insights",
+                params: { period: "lastWeek" },
+              })
+            }
+          />
+        </>
       )}
       {model.context.capabilities.includes("approvals.read") && (
         <MenuRow
@@ -766,10 +781,24 @@ function Insights() {
       <Scope />
       {focused && (
         <>
-          {ownerPilot &&
+          {!ownerPilot &&
           !model.branch &&
           model.context.branches.length > 1 &&
           model.context.capabilities.includes("overview.read") ? (
+            <ConsolidatedSales
+              key={JSON.stringify([model.generation, comparisonPeriod])}
+              context={model.context}
+              credential={model.credential}
+              period={comparisonPeriod}
+              changePeriod={(period) => navigation.setParams({ period })}
+              select={model.setBranch}
+              onAccessLost={model.onAccessLost}
+              onRefreshBinding={setRefresh}
+            />
+          ) : ownerPilot &&
+            !model.branch &&
+            model.context.branches.length > 1 &&
+            model.context.capabilities.includes("overview.read") ? (
             <BranchReports
               initialOrders={route.params?.orders}
               key={JSON.stringify([model.generation, route.params?.orders])}
