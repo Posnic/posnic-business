@@ -94,6 +94,10 @@ const orderPage = page.extend({ rows: z.array(order).max(20) });
 const orderDetail = common
   .extend({
     order,
+    decision: z
+      .object({ revision: z.string().regex(/^[0-9a-f]{64}$/) })
+      .strict()
+      .optional(),
     lines: z
       .array(
         z
@@ -130,6 +134,7 @@ export function validateReceipts(
   id?: string,
   orders = false,
   requestedFacts = false,
+  requestedDecision = false,
 ) {
   const result = orders
     ? id
@@ -155,6 +160,13 @@ export function validateReceipts(
   if (
     "order" in result &&
     (result.order.id !== id ||
+      (result.decision &&
+        (!requestedDecision ||
+          !result.lines?.length ||
+          !context.capabilities.includes("tenders.read") ||
+          result.order.online.state !== "pending" ||
+          result.order.online.channel !== "online" ||
+          result.order.online.payment !== "unpaid")) ||
       (result.lines && !context.capabilities.includes("items.read")))
   )
     throw Error("Invalid order scope");

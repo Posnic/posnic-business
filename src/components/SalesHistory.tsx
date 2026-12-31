@@ -37,6 +37,38 @@ import { formatQuantity } from "../domain/quantity";
 import { getFormatLocale } from "../i18n";
 import { Button, Card } from "./ui";
 
+export function orderLabels(o: NonNullable<Receipt["online"]>) {
+  const channel = {
+    online: "Online",
+    marketplace: "Marketplace",
+    ecommerce: "E-commerce",
+  }[o.channel];
+  const method =
+    o.fulfilment &&
+    {
+      pickup: "Pickup",
+      delivery: "Delivery",
+      dine_in: "Dine-in",
+      takeaway: "Takeaway",
+    }[o.fulfilment];
+  const state = {
+    pending: "Awaiting approval",
+    accepted: "Accepted",
+    placed: "Placed",
+    cancelled: "Cancelled",
+    rejected: "Rejected",
+  }[o.state];
+  const paid =
+    o.payment &&
+    {
+      paid: "Paid",
+      partial: "Partly paid",
+      unpaid: "Unpaid",
+      cancelled: "Payment cancelled",
+    }[o.payment];
+  return { channel, method, state, paid };
+}
+
 type Props = {
   embedded?: boolean;
   initialId?: string;
@@ -47,7 +79,7 @@ type Props = {
   branch: BusinessContext["branches"][number];
   range: ReportRange | null;
   onAccessLost: () => void;
-  close: () => void;
+  close: (decisionAttempted?: boolean) => void;
 };
 export function BillFilter({
   withRefunds,
@@ -210,6 +242,10 @@ function History({
   const [cursor, setCursor] = useState<string | null>(null);
   const [id, select] = useState<string>();
   const [order, setOrder] = useState<OrderDetail>();
+  type Choice = "accepted" | "rejected";
+  const [choice, choose] = useState<Choice>();
+  const [saving, setSaving] = useState(false);
+  const changed = useRef(false);
   const [lineLimit, setLineLimit] = useState(20);
   const [sale, setSale] = useState<SaleDetail>();
   const [pending, setPending] = useState(true);
@@ -246,34 +282,7 @@ function History({
   const source = (r: Receipt) => {
     const o = r.online;
     if (!o) return null;
-    const channel = {
-      online: "Online",
-      marketplace: "Marketplace",
-      ecommerce: "E-commerce",
-    }[o.channel];
-    const method =
-      o.fulfilment &&
-      {
-        pickup: "Pickup",
-        delivery: "Delivery",
-        dine_in: "Dine-in",
-        takeaway: "Takeaway",
-      }[o.fulfilment];
-    const state = {
-      pending: "Awaiting approval",
-      accepted: "Accepted",
-      placed: "Placed",
-      cancelled: "Cancelled",
-      rejected: "Rejected",
-    }[o.state];
-    const paid =
-      o.payment &&
-      {
-        paid: "Paid",
-        partial: "Partly paid",
-        unpaid: "Unpaid",
-        cancelled: "Payment cancelled",
-      }[o.payment];
+    const { channel, method, state, paid } = orderLabels(o);
     return (
       <View style={{ gap: 4 }}>
         <Text style={ink}>{[channel, method].filter(Boolean).join(" · ")}</Text>
@@ -288,9 +297,16 @@ function History({
     active.current = null;
   }
   function back() {
+    if (saving) return;
+    choose(undefined);
     cancel();
+    if (id && !initialId && changed.current) {
+      changed.current = false;
+      void load();
+      return;
+    }
     if (!id || initialId) {
-      close();
+      close(changed.current);
       return;
     }
     select(undefined);
@@ -298,6 +314,49 @@ function History({
     setSale(undefined);
     setPending(false);
     setError("");
+  }
+  async function decide() {
+    if (!order?.decision || !id || !choice || active.current) return;
+    if (Date.now() >= expires) {
+      setOrder(undefined);
+      setError("Refresh the order before deciding.");
+      return;
+    }
+    const request = new AbortController();
+    active.current = request;
+    setSaving(true);
+    changed.current = true;
+    setRows([]);
+    setCursor(null);
+    try {
+      await createReportingClient(credential.origin, credential.token, {
+        fetcher: businessFetch,
+        signal: request.signal,
+      }).decideOrder(context, branch.id, id, order.decision.revision, choice);
+      if (request.signal.aborted) return;
+      active.current = null;
+      setSaving(false);
+      await load(id);
+    } catch (e) {
+      if (request.signal.aborted) return;
+      active.current = null;
+      setSaving(false);
+      setOrder(undefined);
+      choose(undefined);
+      if (
+        e instanceof ConnectionError &&
+        ["accessChanged", "signInRequired"].includes(e.problem)
+      ) {
+        close();
+        onAccessLost();
+        return;
+      }
+      setError(
+        e instanceof ConnectionError && e.problem === "conflict"
+          ? "This order changed. Refresh to review its current details."
+          : "Decision unconfirmed. Refresh the order to check its status before trying again.",
+      );
+    }
   }
   async function load(target?: string, after?: string) {
     if (active.current) return;
@@ -309,6 +368,7 @@ function History({
     active.current = request;
     setError("");
     setPending(true);
+    choose(undefined);
     select(target);
     setOrder(undefined);
     setSale(undefined);
@@ -383,6 +443,8 @@ function History({
     const timer = setTimeout(
       () => {
         cancel();
+        setSaving(false);
+        choose(undefined);
         setRows([]);
         search("");
         setWithRefunds(false);
@@ -415,7 +477,7 @@ function History({
             {error}
           </Text>
           <Button
-            label="Retry"
+            label={orders && id ? "Refresh order" : "Retry"}
             onPress={() =>
               void load(id, id ? undefined : (cursor ?? undefined))
             }
@@ -426,8 +488,29 @@ function History({
   );
   useEffect(() => {
     if (!embedded || !id) return;
+    const dismiss = () => {
+      if (saving) return;
+      if (choice) choose(undefined);
+      else back();
+    };
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      const escape = (event: KeyboardEvent) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.repeat ||
+          event.isComposing
+        )
+          return;
+        event.preventDefault();
+        dismiss();
+      };
+      document.addEventListener("keydown", escape);
+      return () => document.removeEventListener("keydown", escape);
+    }
+    if (Platform.OS !== "android") return;
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
-      back();
+      dismiss();
       return true;
     });
     return () => handler.remove();
@@ -465,6 +548,7 @@ function History({
                   ? "Back to sales"
                   : "Close sales"
             }
+            disabled={saving}
             onPress={back}
           />
         </View>
@@ -504,6 +588,7 @@ function History({
           onEndReachedThreshold={0.35}
           onEndReached={() => {
             if (
+              !id &&
               !withRefunds &&
               !term &&
               view === "all" &&
@@ -701,8 +786,9 @@ function History({
           )}
           ListFooterComponent={
             <View style={{ paddingVertical: 14, gap: 10 }}>
-              {status}
-              {!pending &&
+              {!id && status}
+              {!id &&
+                !pending &&
                 !error &&
                 (cursor ? (
                   <Button
@@ -755,6 +841,59 @@ function History({
                     <Text style={ink}>Item breakdown unavailable.</Text>
                   )}
                 </Card>
+              )}
+              {order.decision && (
+                <View style={{ gap: 10 }}>
+                  {choice ? (
+                    <>
+                      <Text accessibilityRole="header" style={bold}>
+                        {choice === "accepted" ? "Accept" : "Reject"} order{" "}
+                        {order.order.number}?
+                      </Text>
+                      <Text style={ink}>
+                        {branch.name} · {money(order.order.orderTotalMinor)}
+                      </Text>
+                      <Text accessibilityLiveRegion="polite" style={ink}>
+                        {saving
+                          ? "Saving decision…"
+                          : choice === "accepted"
+                            ? restaurant ||
+                              order.order.online.fulfilment === "dine_in" ||
+                              order.order.online.fulfilment === "takeaway"
+                              ? "Accept for preparation. Payment stays outstanding."
+                              : "Accept this order for fulfilment. Payment stays outstanding."
+                            : "This will turn down the order. You cannot undo this here."}
+                      </Text>
+                      <Button
+                        disabled={saving}
+                        label={
+                          choice === "accepted"
+                            ? "Confirm acceptance"
+                            : "Confirm rejection"
+                        }
+                        onPress={() => void decide()}
+                      />
+                      <Button
+                        disabled={saving}
+                        secondary
+                        label="Go back without deciding"
+                        onPress={() => choose(undefined)}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        label="Accept order"
+                        onPress={() => choose("accepted")}
+                      />
+                      <Button
+                        secondary
+                        label="Reject order"
+                        onPress={() => choose("rejected")}
+                      />
+                    </>
+                  )}
+                </View>
               )}
             </>
           )}
