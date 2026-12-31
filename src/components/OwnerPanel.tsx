@@ -518,6 +518,7 @@ function Report({
           {r.lowStock !== undefined && (
             <StockSnapshot
               snapshot={r.lowStock}
+              coverage={r.stockCoverage}
               zone={r.zone}
               review={selectedId ? reviewStock : undefined}
             />
@@ -1266,16 +1267,21 @@ function Inventory({
 
 function StockSnapshot({
   snapshot,
+  coverage,
   zone,
   review,
 }: {
   snapshot: Location["lowStock"];
+  coverage: Location["stockCoverage"];
   zone: string;
   review?: () => void;
 }) {
   const [expanded, expand] = useState(false);
   if (!snapshot) return <Label>{t("lowStock")} · Unavailable</Label>;
-  const label = t("lowStock") + " · " + snapshot.count;
+  const label =
+    snapshot.count === 0 && coverage?.unavailable
+      ? t("stockNoKnownLow")
+      : t("lowStock") + " · " + snapshot.count;
   const updated = snapshot.state + " · " + stamp(snapshot.at, zone);
   if (!review || !snapshot.count)
     return (

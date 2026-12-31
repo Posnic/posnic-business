@@ -36,6 +36,9 @@ const row = z.strictObject({
     .max(100)
     .optional(),
   approvals: z.array(z.strictObject({ id, expiresAt: instant })).optional(),
+  stockCoverage: z
+    .strictObject({ verified: count, unavailable: count })
+    .optional(),
   lowStock: z
     .strictObject({
       count,
@@ -135,8 +138,18 @@ export function validateSummary(input: unknown, context: BusinessContext) {
     if (
       !context.capabilities.includes("stock.read") ||
       !r.actions?.includes("stock")
-    )
+    ) {
+      delete r.stockCoverage;
       delete r.lowStock;
+    } else if (r.stockCoverage) {
+      // Unknown quantities cannot establish that a branch has no low stock.
+      const { verified, unavailable } = r.stockCoverage;
+      if (
+        (!verified && unavailable > 0) ||
+        (r.lowStock && r.lowStock.count > verified)
+      )
+        r.lowStock = null;
+    }
     if (r.coverage === "missing") {
       delete r.billedMinor;
       delete r.refundsMinor;
