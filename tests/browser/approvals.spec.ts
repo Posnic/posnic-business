@@ -205,9 +205,9 @@ test("review confirms identity and reconciles a lost decision response without c
     });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connect your own server" }).click();
+  await page.getByRole("button", { name: "Connect a shop or server" }).click();
   await page
-    .getByRole("textbox", { name: "HTTPS server address" })
+    .getByRole("textbox", { name: "Shop name or HTTPS server address" })
     .fill(origin);
   let popupPromise = context.waitForEvent("page");
   await page

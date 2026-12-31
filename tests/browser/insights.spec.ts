@@ -469,9 +469,9 @@ test("connected insights preserve dates across drilldowns and retain Inbox and M
     });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connect your own server" }).click();
+  await page.getByRole("button", { name: "Connect a shop or server" }).click();
   await page
-    .getByRole("textbox", { name: "HTTPS server address" })
+    .getByRole("textbox", { name: "Shop name or HTTPS server address" })
     .fill(origin);
   const popup = context.waitForEvent("page");
   await page

@@ -26,7 +26,7 @@ import {
 } from "./domain/contracts";
 import { averageBill, formatMoney } from "./domain/money";
 import { recordSwipe, adjacentIndex } from "./domain/gestures";
-import { communityOrigin } from "./domain/server";
+import { communityOrigin, shopAddress } from "./domain/server";
 import {
   CLOUD_ORIGIN,
   ConnectionError,
@@ -237,6 +237,7 @@ function BusinessApp() {
       cancelled = true;
     };
   }, []);
+  const previewAddress = shopAddress(server);
   const serverCardTop = useRef(0);
   const connectionRequest = useRef<AbortController | null>(null);
   const cancelConnection = () => {
@@ -252,7 +253,7 @@ function BusinessApp() {
     Keyboard.dismiss();
     let origin: string;
     try {
-      origin = communityOrigin(address);
+      origin = communityOrigin(shopAddress(address) ?? address);
     } catch {
       setMessage(t("invalidServer"));
       return;
@@ -571,13 +572,26 @@ function BusinessApp() {
                                 if (!checking)
                                   void checkConnection(nativeEvent.text);
                               }}
-                              placeholder="https://shop.example.com"
+                              placeholder="my-shop"
                               placeholderTextColor={colors.muted}
                               style={[
                                 styles.field,
                                 { writingDirection: "ltr", textAlign: "left" },
                               ]}
                             />
+                            {previewAddress && (
+                              <Text
+                                style={[
+                                  styles.sub,
+                                  {
+                                    writingDirection: "ltr",
+                                    textAlign: "left",
+                                  },
+                                ]}
+                              >
+                                {previewAddress}
+                              </Text>
+                            )}
                             {!checking && !!message && (
                               <Text
                                 key={message}
