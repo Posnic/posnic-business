@@ -1,13 +1,17 @@
 import { test, expect } from "@playwright/test";
 
-for (const cloud of [true, false])
-  test(`one ${cloud ? "Cloud" : "Community"} sign-in tap opens approval and cancel permits a fresh request`, async ({
+for (const mode of ["Cloud", "Community", "Shop"])
+  test(`one ${mode} sign-in tap opens approval and cancel permits a fresh request`, async ({
     page,
     context,
   }) => {
+    const cloud = mode === "Cloud";
+    const shop = mode === "Shop";
     const origin = cloud
       ? "https://www.posnic.com"
-      : "https://shop.example.com";
+      : shop
+        ? "https://north-2.posnic.io"
+        : "https://shop.example.com";
     const signIn = cloud ? "Continue with Posnic Cloud" : "Sign in securely";
     let requests = 0;
     await context.route(origin + "/api/business/v1/**", async (route) => {
@@ -52,14 +56,19 @@ for (const cloud of [true, false])
     await page.goto("/");
     if (!cloud) {
       await page
-        .getByRole("button", { name: "Connect your own server" })
+        .getByRole("button", { name: "Connect a shop or server" })
         .click();
       await page
-        .getByRole("textbox", { name: "HTTPS server address" })
-        .fill(origin);
+        .getByRole("textbox", { name: "Shop name or HTTPS server address" })
+        .fill(shop ? " North-2 " : origin);
+      if (shop) {
+        await expect(page.getByText(origin, { exact: true })).toBeVisible();
+        expect(requests).toBe(0);
+      }
     }
     const popupPromise = page.waitForEvent("popup");
-    await page.getByRole("button", { name: signIn, exact: true }).click();
+    if (shop) await page.getByRole("textbox").press("Enter");
+    else await page.getByRole("button", { name: signIn, exact: true }).click();
     const popup = await popupPromise;
     await expect(
       popup.getByRole("heading", { name: "Approve Business device" }),
@@ -133,8 +142,10 @@ test("failed approval preparation can be cancelled without losing the server", a
   await page.goto("/");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
-  await button("Connect your own server").click();
-  const input = page.getByRole("textbox", { name: "HTTPS server address" });
+  await button("Connect a shop or server").click();
+  const input = page.getByRole("textbox", {
+    name: "Shop name or HTTPS server address",
+  });
   await input.fill(origin);
   await button("Sign in securely").click();
   await expect(page.getByRole("alert")).toContainText(

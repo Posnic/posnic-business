@@ -14,7 +14,7 @@ import {
 } from "../src/data/sample";
 import { averageBill, formatMoney } from "../src/domain/money";
 import { recordSwipe, adjacentIndex } from "../src/domain/gestures";
-import { communityOrigin } from "../src/domain/server";
+import { communityOrigin, shopAddress } from "../src/domain/server";
 
 test("one accessible branch auto-selects without showing a selector", () => {
   const c = sampleContext("manager");
@@ -106,6 +106,36 @@ test("detail paging stops at ends without wrapping", () => {
   assert.equal(adjacentIndex(2, 3, "next"), 2);
   assert.equal(adjacentIndex(1, 3, "next"), 2);
 });
+test("shop shorthand is only for user input", () => {
+  for (const input of [
+    "North-2",
+    " north-2 ",
+    "north-2.posnic.io/",
+    "NORTH-2.POSNIC.IO",
+  ]) {
+    assert.equal(shopAddress(input), "https://north-2.posnic.io");
+    assert.throws(() => communityOrigin(input));
+  }
+  assert.equal(shopAddress("a"), "https://a.posnic.io");
+  assert.ok(shopAddress("a".repeat(63)));
+  for (const input of [
+    "",
+    "a".repeat(64),
+    "-shop",
+    "shop-",
+    "two shops",
+    "http://shop",
+    "user@shop",
+    "shop/test",
+    "shop?x",
+    "shop#x",
+    "shop.posnic.io.example.com",
+    "shop.example.com",
+    "https://shop.example.com",
+  ])
+    assert.equal(shopAddress(input), null);
+});
+
 test("Community origins reject credentials, insecure transport and ambiguous suffixes", () => {
   assert.equal(
     communityOrigin(" https://cafe.example.com/ "),

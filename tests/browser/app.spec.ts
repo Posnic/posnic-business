@@ -339,9 +339,9 @@ test("approved Business connection shows only real scope and revokes on sign-out
     });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connect your own server" }).click();
+  await page.getByRole("button", { name: "Connect a shop or server" }).click();
   await page
-    .getByRole("textbox", { name: "HTTPS server address" })
+    .getByRole("textbox", { name: "Shop name or HTTPS server address" })
     .fill(origin);
   const popupPromise = context.waitForEvent("page");
   await page
@@ -772,16 +772,14 @@ test("Cloud and Community do not impersonate completed authorization", async ({
   await expect(
     page.getByText(/This server does not yet support Posnic Business/),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Connect your own server" }).click();
+  await page.getByRole("button", { name: "Connect a shop or server" }).click();
   await page
-    .getByRole("textbox", { name: "HTTPS server address" })
+    .getByRole("textbox", { name: "Shop name or HTTPS server address" })
     .fill("http://shop.example.com");
   await page
     .getByRole("button", { name: "Sign in securely", exact: true })
     .click();
-  await expect(
-    page.getByText(/Use a secure HTTPS server origin/),
-  ).toBeVisible();
+  await expect(page.getByText(/my-shop \/ https:/)).toBeVisible();
 });
 test("obsolete Community checks cannot open approval after navigating back", async ({
   page,
@@ -799,9 +797,9 @@ test("obsolete Community checks cannot open approval after navigating back", asy
     route.fulfill({ contentType: "application/json", body }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "Connect your own server" }).click();
+  await page.getByRole("button", { name: "Connect a shop or server" }).click();
   await page
-    .getByRole("textbox", { name: "HTTPS server address" })
+    .getByRole("textbox", { name: "Shop name or HTTPS server address" })
     .fill(origin);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
